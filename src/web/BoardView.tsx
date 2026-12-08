@@ -2,7 +2,7 @@ import { boardAt, type Meld } from '../core/board';
 import { BAKAZE_LABEL, kindOf } from '../core/tiles';
 import type { AiModel, Decision, Game, Tile as TileCode } from '../core/types';
 import { Tile } from './Tile';
-import { pct } from './labels';
+import { pct, toneClass } from './labels';
 
 interface Props {
   game: Game;
@@ -51,13 +51,14 @@ function Gauge({ pai, dahai, models }: { pai: TileCode; dahai: Decision; models:
   const kind = kindOf(pai);
   return (
     <span className="gauge">
-      {models.map((m, i) => {
+      {models.map((m) => {
         const ev = dahai.evals[m.id];
-        const v = ev?.options.find((o) => o.action === kind)?.value ?? 0;
+        if (!ev) return null;
+        const v = ev.options.find((o) => o.action === kind)?.value ?? 0;
         return (
           <span
             key={m.id}
-            className={`bar tone${(i % 3) + 1}`}
+            className={`bar ${toneClass(m, models)}`}
             style={{ height: v > 0.0005 ? `${Math.max(4, v * 100)}%` : 0 }}
             title={`${m.label}: ${pct(v)}`}
           />

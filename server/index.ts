@@ -2,6 +2,8 @@
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import { extname, join, normalize, resolve } from 'node:path';
+import { MIAI_MODES } from '../src/core/miai';
+import { ENGINES, engineInfo, listJobs, startJob, type Engine } from './jobs';
 import { DATA_DIR, getGame, getReviews, getSettings, importNaga, listGames, saveReview, saveSettings } from './store';
 
 const PORT = Number(process.env.API_PORT || 5178);
@@ -34,8 +36,24 @@ async function api(req: IncomingMessage, res: ServerResponse, path: string) {
     const body = await readBody(req);
     const inputs: string[] = (Array.isArray(body.urls) ? body.urls : []).map(String).filter((s: string) => s.trim());
     if (!inputs.length) return send(res, 400, { error: 'URL がありません' });
-    return send(res, 200, await importNaga(inputs));
+    const results = await importNaga(inputs);
+    // 取り込んだら続けて Epsilon で解析する(準備ができていて、設定が on の時)
+    if (getSettings().autoEpsilon && engineInfo().epsilon.available) {
+      for (const r of results) if (r.ok && r.gameId) startJob(r.gameId, 'epsilon');
+    }
+    return send(res, 200, results);
   }
+  if ((m = path.match(/^\/api\/games\/([^/]+)\/analyze$/)) && method === 'POST') {
+    const body = await readBody(req);
+    if (!ENGINES.includes(body.engine)) return send(res, 400, { error: 'engine は epsilon か miai です' });
+    try {
+      return send(res, 200, startJob(decodeURIComponent(m[1]), body.engine as Engine));
+    } catch (e) {
+      return send(res, 400, { error: e instanceof Error ? e.message : String(e) });
+    }
+  }
+  if (path === '/api/jobs' && method === 'GET') return send(res, 200, listJobs());
+  if (path === '/api/engines' && method === 'GET') return send(res, 200, engineInfo());
   if (path === '/api/reviews' && method === 'GET') return send(res, 200, getReviews());
   if (path === '/api/reviews' && method === 'PUT') {
     const body = await readBody(req);
@@ -51,6 +69,8 @@ async function api(req: IncomingMessage, res: ServerResponse, path: string) {
     const patch: Record<string, unknown> = {};
     if (typeof body.selfName === 'string') patch.selfName = body.selfName.trim();
     if (typeof body.includeC === 'boolean') patch.includeC = body.includeC;
+    if (typeof body.autoEpsilon === 'boolean') patch.autoEpsilon = body.autoEpsilon;
+    if (Array.isArray(body.miaiModes)) patch.miaiModes = MIAI_MODES.filter((x) => body.miaiModes.includes(x));
     return send(res, 200, saveSettings(patch));
   }
   return send(res, 404, { error: 'not found' });

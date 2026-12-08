@@ -8,7 +8,8 @@
     "dev": "concurrently -k -n api,web \"tsx watch server/index.ts\" \"vite\"",
     "build": "vite build",
     "start": "tsx server/index.ts",
-    "import": "tsx server/cli.ts",
+    "import": "tsx server/cli.ts import",
+    "analyze": "tsx server/cli.ts analyze",
     "test": "vitest run",
     "typecheck": "tsc --noEmit"
   },

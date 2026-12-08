@@ -7,18 +7,14 @@
 //   - 鳴きは huro[席][t] = { 0:スルー, 1-3:チー(下/中/上), 4:ポン, 5:カン }
 //   - 槓は kan[t] = { 0:しない, 1:暗槓, 2:加槓 }
 // ============================================================================
+import { argmaxAction, judge } from './judge';
 import { HAI37, TILE_ORDER, idx34 } from './tiles';
 import type {
-  ActionKey, AiEval, AiModel, Decision, DecisionKind, Game, Kyoku, KyokuEnd, MjaiEvent, OptionEval, Tile, Verdict,
+  ActionKey, AiEval, AiModel, Decision, DecisionKind, Game, Kyoku, KyokuEnd, MjaiEvent, OptionEval, Tile,
 } from './types';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 type Raw = any;
-
-/** 最善手との差がこれ未満なら「僅差」(不一致に数えない) */
-export const CLOSE_LOSS = 0.2;
-/** 実際の選択の推奨度がこれ未満なら「悪手」(NAGA の悪手率と同じ 5%) */
-export const BAD_VALUE = 0.05;
 
 const CALL_KEYS: Record<string, ActionKey> = {
   0: 'pass', 1: 'chi_low', 2: 'chi_mid', 3: 'chi_high', 4: 'pon', 5: 'kan',
@@ -104,28 +100,10 @@ function ownTurnBestIsDahai(s: Raw, t: number): boolean {
   return !others.some((o) => o > bv);
 }
 
-export function judge(actual: ActionKey, best: ActionKey, options: OptionEval[]): AiEval {
-  const sorted = [...options].sort((a, b) => b.value - a.value);
-  const av = sorted.find((o) => o.action === actual)?.value ?? 0;
-  const bv = sorted.find((o) => o.action === best)?.value ?? 0;
-  const loss = actual === best ? 0 : Math.min(1, Math.abs(bv - av));
-  let verdict: Verdict;
-  if (actual === best) verdict = 'match';
-  else if (av < BAD_VALUE) verdict = 'bad';
-  else if (loss < CLOSE_LOSS) verdict = 'close';
-  else verdict = 'miss';
-  return { best, options: sorted, loss, verdict };
-}
-
 function probOptions(d: Record<string, number>, keys: Record<string, ActionKey>): OptionEval[] {
   return Object.keys(d)
     .filter((k) => keys[k] != null)
     .map((k) => ({ action: keys[k], value: d[k] / 10000 }));
-}
-
-function argmaxAction(options: OptionEval[]): ActionKey {
-  // 同値なら先に出た方(キーの小さい方)。NAGA のビューアと同じ
-  return options.reduce((a, b) => (b.value > a.value ? b : a)).action;
 }
 
 function cleanEvent(m: Raw): MjaiEvent | null {
@@ -317,6 +295,7 @@ export function gameFromNagaReport(rep: Raw, reportId: string, now = new Date())
     models,
     decisions,
     sources: { naga: reportId },
+    hanchan: rep.report_info ? !!rep.report_info.hanchan : undefined,
     importedAt: now.toISOString(),
   };
 }

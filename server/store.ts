@@ -2,6 +2,8 @@
 import { mkdirSync, readFileSync, readdirSync, renameSync, writeFileSync, existsSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { gunzipSync } from 'node:zlib';
+import { carryEngine } from '../src/core/joint';
+import { MIAI_MODES, type MiaiMode } from '../src/core/miai';
 import { gameFromNagaReport, nagaReportIdFromUrl, nagaReportUrl } from '../src/core/naga';
 import { buildQueue, queueProgress, selfSeatOf } from '../src/core/queue';
 import type { Game, GameSummary, Review, ReviewMap } from '../src/core/types';
@@ -12,8 +14,12 @@ const GAMES_DIR = join(DATA_DIR, 'games');
 export interface Settings {
   selfName: string;
   includeC: boolean;
+  /** NAGA を取り込んだら、続けて Epsilon で解析する(Epsilon の準備ができている時だけ) */
+  autoEpsilon: boolean;
+  /** miai に聞くモード(複数ならモードごとに 1 つの AI として数える) */
+  miaiModes: MiaiMode[];
 }
-const DEFAULT_SETTINGS: Settings = { selfName: 'skdrums', includeC: false };
+const DEFAULT_SETTINGS: Settings = { selfName: 'skdrums', includeC: false, autoEpsilon: true, miaiModes: ['balanced'] };
 
 function readJson<T>(path: string, fallback: T): T {
   if (!existsSync(path)) return fallback;
@@ -39,6 +45,8 @@ export function getSettings(): Settings {
 }
 export function saveSettings(patch: Partial<Settings>): Settings {
   const next = { ...getSettings(), ...patch };
+  next.miaiModes = MIAI_MODES.filter((m) => (next.miaiModes || []).includes(m));
+  if (!next.miaiModes.length) next.miaiModes = ['balanced'];
   writeJson(join(DATA_DIR, 'settings.json'), next);
   return next;
 }
@@ -56,6 +64,15 @@ export function saveReview(key: string, review: Review): Review {
 export function getGame(id: string): Game | null {
   const path = join(GAMES_DIR, `${safeId(id)}.json`);
   return existsSync(path) ? readJson<Game | null>(path, null) : null;
+}
+
+export function saveGame(game: Game) {
+  writeJson(join(GAMES_DIR, `${safeId(game.id)}.json`), game);
+}
+
+/** 自分の席(設定の名前から) */
+export function selfSeatOfGame(game: Game): number {
+  return selfSeatOf(game.names, getSettings().selfName);
 }
 
 export function summarize(game: Game, settings: Settings, reviews: ReviewMap): GameSummary {
@@ -101,15 +118,18 @@ export interface ImportResult {
   error?: string;
 }
 
-/** NAGA の解析レポート URL(または ID)を取り込む。同じ牌譜は上書き(反省の記録は残る) */
+/** NAGA の解析レポート URL(または ID)を取り込む。同じ牌譜は上書き(反省の記録と他の AI の結果は残る) */
 export async function importNaga(inputs: string[]): Promise<ImportResult[]> {
   const out: ImportResult[] = [];
   for (const input of inputs) {
     try {
       const reportId = nagaReportIdFromUrl(input);
       if (!reportId) throw new Error('NAGA の解析レポートの URL ではありません');
-      const game = gameFromNagaReport(await fetchNagaReport(reportId), reportId);
-      writeJson(join(GAMES_DIR, `${safeId(game.id)}.json`), game);
+      let game = gameFromNagaReport(await fetchNagaReport(reportId), reportId);
+      // 取り込み直しでも、他の AI の解析結果は残す
+      const old = getGame(game.id);
+      if (old) for (const engine of new Set(old.models.map((m) => m.engine))) if (engine !== 'naga') game = carryEngine(game, old, engine);
+      saveGame(game);
       out.push({ input, ok: true, gameId: game.id });
     } catch (e) {
       out.push({ input, ok: false, error: e instanceof Error ? e.message : String(e) });

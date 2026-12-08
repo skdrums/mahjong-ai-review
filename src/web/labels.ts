@@ -1,5 +1,5 @@
 import { BAKAZE_LABEL, tileLabel } from '../core/tiles';
-import type { ActionKey, Decision, DecisionKind, Kyoku, Verdict } from '../core/types';
+import type { ActionKey, AiModel, Decision, DecisionKind, Kyoku, Verdict } from '../core/types';
 
 export const KIND_LABEL: Record<DecisionKind, string> = { dahai: '打牌', reach: '立直', call: '鳴き', kan: '槓' };
 
@@ -32,4 +32,11 @@ export function junOf(k: Kyoku, d: Decision): number {
 export function pct(v: number): string {
   if (v > 0 && v < 0.005) return '<1%';
   return `${Math.round(v * 100)}%`;
+}
+
+/** モデルの色。AI(engine)ごとに色みを分け、同じ AI の中は濃淡で分ける(NAGA=青、Epsilon=紫、miai=砂色) */
+export function toneClass(model: AiModel, models: AiModel[]): string {
+  const i = models.filter((m) => m.engine === model.engine).findIndex((m) => m.id === model.id);
+  const base = model.engine === 'naga' ? 'n' : model.engine === 'epsilon' ? 'e' : model.engine === 'miai' ? 'm' : 'x';
+  return `tone-${base}${(Math.max(0, i) % 3) + 1}`;
 }
