@@ -3,9 +3,11 @@
 import { spawn, type ChildProcess } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync, openSync } from 'node:fs';
+import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { epsilonModelLabel, jointFromEpsilonResult } from '../src/core/epsilon';
 import { mergeEngine, partialsFromJoint } from '../src/core/joint';
+import { withoutKiriage } from '../src/core/kiriage';
 import { gameToMjai, mjaiLines } from '../src/core/mjai';
 import type { Game } from '../src/core/types';
 
@@ -36,6 +38,23 @@ export function epsilonStatus(): { available: boolean; reason?: string } {
   return { available: true };
 }
 
+/**
+ * Mac では、PyTorch のライブラリ(libshm.dylib)が隣の libtorch_cpu.dylib をビルド時のパスで探して読み込みに失敗する。
+ * DJL がライブラリを展開するフォルダーを DYLD_LIBRARY_PATH で教える。フォルダーは最初の解析の時に作られる
+ */
+function nativeLibDirs(): string[] {
+  if (process.platform !== 'darwin') return [];
+  const root = join(process.env.DJL_CACHE_DIR || join(homedir(), '.djl.ai'), 'pytorch');
+  if (!existsSync(root)) return [];
+  return readdirSync(root).filter((d) => d.includes('-osx-')).map((d) => join(root, d));
+}
+function nativeLibEnv(): Record<string, string> {
+  const dirs = nativeLibDirs();
+  startedWithLibs = dirs.length > 0;
+  return dirs.length ? { DYLD_LIBRARY_PATH: [...dirs, process.env.DYLD_LIBRARY_PATH].filter(Boolean).join(':') } : {};
+}
+let startedWithLibs = false;
+
 let child: ChildProcess | null = null;
 let starting: Promise<void> | null = null;
 
@@ -65,7 +84,7 @@ async function ensureServer(): Promise<void> {
   mkdirSync(join(DIR, 'data'), { recursive: true });
   const log = openSync(join(DIR, 'server.log'), 'a');
   child = spawn(javaPath()!, ['-jar', JAR, 'serve', '--host', '127.0.0.1', '--port', String(PORT), '--models', modelsFile, '--data-dir', join(DIR, 'data')], {
-    cwd: DIR, stdio: ['ignore', log, log],
+    cwd: DIR, stdio: ['ignore', log, log], env: { ...process.env, ...nativeLibEnv() },
   });
   child.on('exit', () => { child = null; });
   starting = (async () => {
@@ -95,7 +114,13 @@ async function call(method: string, path: string, body?: { json?: unknown; bytes
   let payload: BodyInit | undefined;
   if (body?.json !== undefined) { headers['content-type'] = 'application/json'; payload = JSON.stringify(body.json); }
   if (body?.bytes) { headers['content-type'] = 'application/octet-stream'; payload = new Uint8Array(body.bytes); }
-  const res = await fetch(`${BASE}${path}`, { method, headers, body: payload });
+  let res: Response;
+  try {
+    res = await fetch(`${BASE}${path}`, { method, headers, body: payload });
+  } catch {
+    // 解析の途中で Java ごと落ちた時(Apple Silicon の Mac では、Epsilon が入力を転送する所で落ちることを確認している)
+    throw new Error(`Epsilon のサーバーが応答しなくなりました(異常終了した可能性があります。${join(DIR, 'server.log')} を見てください)`);
+  }
   const text = await res.text();
   let data: any = null;
   try { data = text ? JSON.parse(text) : null; } catch { /* JSON でない応答 */ }
@@ -105,11 +130,32 @@ async function call(method: string, path: string, body?: { json?: unknown; bytes
 
 /** 半荘を Epsilon-Prism に解析させて、結果を入れた半荘を返す(全席ぶん) */
 export async function analyzeWithEpsilon(game: Game, onProgress: (percent: number) => void): Promise<Game> {
+  try {
+    return await analyzeOnce(game, onProgress);
+  } catch (e) {
+    // Mac の初回: ライブラリのフォルダーができた後に、場所を教えて起動し直すと通る
+    if (child && !startedWithLibs && nativeLibDirs().length) {
+      await restart();
+      return analyzeOnce(game, onProgress);
+    }
+    throw e;
+  }
+}
+
+async function restart(): Promise<void> {
+  const old = child;
+  if (old) {
+    await new Promise<void>((done) => { old.once('exit', () => done()); old.kill('SIGTERM'); });
+  }
+}
+
+async function analyzeOnce(game: Game, onProgress: (percent: number) => void): Promise<Game> {
   await ensureServer();
   const catalog = await call('GET', '/api/models');
   const model = (catalog.models as any[]).find((m) => m.modelId === MODEL_ID);
   if (!model?.available) throw new Error(`Epsilon のモデルを開けません(${join(DIR, 'server.log')} を見てください)`);
-  const record = await call('POST', '/api/records', { bytes: Buffer.from(mjaiLines(gameToMjai(game)), 'utf8') });
+  // Epsilon は切り上げ満貫なしで検算するので、切り上げ満貫の和了は標準の点数に直して渡す(手順は同じ)
+  const record = await call('POST', '/api/records', { bytes: Buffer.from(mjaiLines(gameToMjai(withoutKiriage(game).game)), 'utf8') });
   const started = await call('POST', '/api/analyses', { json: { recordId: record.recordId, modelId: model.modelId, revision: model.revision } });
   let resultId = '';
   for (;;) {

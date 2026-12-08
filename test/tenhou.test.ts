@@ -93,3 +93,29 @@ describe('AI 同士の違い', () => {
     expect(buildDivergences(tenhou)).toEqual([]);
   });
 });
+
+describe('切り上げ満貫を直す(Epsilon に渡す時)', () => {
+  it('4 翻 30 符が満貫ぶん払われている和了だけ直し、その後の持ち点も同じだけずらす', async () => {
+    const { withoutKiriage } = await import('../src/core/kiriage');
+    // この牌譜(切り上げ無しの卓)は何も変わらない
+    expect(withoutKiriage(tenhou)).toEqual({ game: tenhou, fixed: 0 });
+    // 1 局目の結果を、親の 4 翻 30 符ツモ 4000 オール(切り上げ満貫)に差し替える
+    const k0 = tenhou.kyokus[0];
+    const end = { ...k0.ends[0], type: 'hora' as const, actor: k0.oya, target: k0.oya, fan: 4, hu: 30, deltas: [12000, -4000, -4000, -4000], scores: k0.scores.map((s, i) => s + [12000, -4000, -4000, -4000][i]) };
+    const game = { ...tenhou, kyokus: [{ ...k0, honba: 0, ends: [end] }, ...tenhou.kyokus.slice(1)] };
+    const r = withoutKiriage(game);
+    expect(r.fixed).toBe(1);
+    expect(r.game.kyokus[0].ends[0].deltas).toEqual([11700, -3900, -3900, -3900]);
+    expect(r.game.kyokus[0].ends[0].scores).toEqual(k0.scores.map((s, i) => s + [11700, -3900, -3900, -3900][i]));
+    expect(r.game.kyokus[1].scores).toEqual(game.kyokus[1].scores.map((s, i) => s + [-300, 100, 100, 100][i]));
+    expect(r.game.finalScores).toEqual(game.finalScores.map((s, i) => s + [-300, 100, 100, 100][i]));
+    expect(r.game.kyokus[1].events).toBe(game.kyokus[1].events);
+    // 子のロン 8000 → 7700、子のツモ 2000/4000 → 2000/3900
+    const ron = withoutKiriage({ ...tenhou, kyokus: [{ ...k0, honba: 0, ends: [{ ...end, actor: 1, target: 2, deltas: [0, 8000, -8000, 0] }] }] });
+    expect(ron.game.kyokus[0].ends[0].deltas).toEqual([0, 7700, -7700, 0]);
+    const tsumo = withoutKiriage({ ...tenhou, kyokus: [{ ...k0, honba: 0, ends: [{ ...end, actor: 1, target: 1, deltas: [-4000, 8000, -2000, -2000] }] }] });
+    expect(tsumo.game.kyokus[0].ends[0].deltas).toEqual([-3900, 7900, -2000, -2000]);
+    // 4 翻 30 符でも、切り上げずに払われていれば触らない
+    expect(withoutKiriage({ ...tenhou, kyokus: [{ ...k0, honba: 0, ends: [{ ...end, deltas: [11700, -3900, -3900, -3900] }] }] }).fixed).toBe(0);
+  });
+});

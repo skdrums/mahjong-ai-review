@@ -6,6 +6,8 @@ import { tenhouViewerUrl } from '../core/tenhou';
 import { TIERS, TIER_LABEL, buildQueue, reviewKey, selfSeatOf, type QueueItem } from '../core/queue';
 import { CAUSE_TAGS, type AiModel, type Decision, type Game, type GameSummary, type Review, type ReviewMap } from '../core/types';
 import { BoardView } from './BoardView';
+import { SavedView } from './SavedView';
+import { StatsView } from './StatsView';
 import { Tile } from './Tile';
 import { api, type Engine, type EngineInfo, type Job, type Settings } from './api';
 import { MIAI_MODES, MIAI_MODE_LABEL } from '../core/miai';
@@ -92,6 +94,7 @@ export function App() {
   const [viewpoint, setViewpoint] = useState(0);
   const [selected, setSelected] = useState<string | null>(null); // 選んでいる反省項目(判断 ID)
   const [hideDone, setHideDone] = useState(false);
+  const [view, setView] = useState<'review' | 'saved' | 'stats'>('review');
   const [tab, setTab] = useState<'queue' | 'diverge'>('queue');
   const [divergeAll, setDivergeAll] = useState(false); // AI 同士の違いに他家の判断も含める
   const [importText, setImportText] = useState('');
@@ -119,7 +122,11 @@ export function App() {
   const queue = useMemo(() => (game ? buildQueue(game, { seat: selfSeat, includeC: settings.includeC }) : []), [game, selfSeat, settings.includeC]);
   const isDone = useCallback((it: QueueItem) => !!(game && reviews[reviewKey(game.id, it.decision.id)]?.checked), [game, reviews]);
   const visible = useMemo(() => queue.filter((it) => !hideDone || !isDone(it) || it.decision.id === selected), [queue, hideDone, isDone, selected]);
-  const current = (tab === 'queue' && queue.find((it) => it.decision.id === selected)) || null;
+  // 記録(タグ・メモ・保存)を付ける相手。キューに無い判断(AI 同士の違い、保存から開いたもの)でも付けられる
+  const current = useMemo(() => {
+    const decision = game?.decisions.find((d) => d.id === selected);
+    return decision ? { decision } : null;
+  }, [game, selected]);
   const diverge = useMemo(() => (game ? buildDivergences(game, { seat: divergeAll ? undefined : selfSeat }) : []), [game, divergeAll, selfSeat]);
   /** N / P で動く並び(開いているタブのもの) */
   const list: { decision: Decision }[] = tab === 'queue' ? visible : diverge;
@@ -130,14 +137,23 @@ export function App() {
     setViewpoint(it.decision.seat);
   }, []);
 
-  async function openGame(id: string, s: Settings = settings) {
+  async function openGame(id: string, s: Settings = settings, decisionId?: string) {
     const g = await api.game(id);
     const seat = selfSeatOf(g.names, s.selfName);
     setGame(g);
+    setView('review');
     setViewpoint(seat);
     location.hash = encodeURIComponent(id);
+    const target = decisionId ? g.decisions.find((d) => d.id === decisionId) : undefined;
     const q = buildQueue(g, { seat, includeC: s.includeC });
-    if (q.length) {
+    if (target) {
+      // 保存の一覧から: その判断の局面を開く。キューに無い判断なら「AI同士の違い」側で選ぶ
+      setTab(q.some((it) => it.decision.id === target.id) ? 'queue' : 'diverge');
+      if (target.seat !== seat) setDivergeAll(true);
+      setSelected(target.id);
+      setPos({ k: target.kyoku, e: target.event });
+      setViewpoint(target.seat);
+    } else if (q.length) {
       setSelected(q[0].decision.id);
       setPos({ k: q[0].decision.kyoku, e: q[0].decision.event });
     } else {
@@ -207,11 +223,11 @@ export function App() {
       else if (ev.key === 'ArrowLeft') { ev.preventDefault(); ev.shiftKey ? stepKyoku(-1) : step(-1); }
       else if (ev.key === 'n' || ev.key === 'N') stepItem(1);
       else if (ev.key === 'p' || ev.key === 'P') stepItem(-1);
-      else if (ev.key === 'Enter') { ev.preventDefault(); checkAndNext(); }
+      else if (ev.key === 'Enter' && tab === 'queue' && view === 'review') { ev.preventDefault(); checkAndNext(); }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [step, stepKyoku, stepItem, checkAndNext]);
+  }, [step, stepKyoku, stepItem, checkAndNext, tab, view]);
 
   // 解析のジョブ。走っている間は 2 秒ごとに見て、終わったら開いている対局を読み直す
   const active = jobs.some((j) => j.status === 'running' || j.status === 'queued');
@@ -282,6 +298,11 @@ export function App() {
     <div className="app">
       <aside className="side">
         <h1>麻雀AIレビュー</h1>
+        <nav className="nav">
+          <button type="button" className={view === 'review' ? 'on' : ''} onClick={() => setView('review')}>反省</button>
+          <button type="button" className={view === 'saved' ? 'on' : ''} onClick={() => setView('saved')}>保存</button>
+          <button type="button" className={view === 'stats' ? 'on' : ''} onClick={() => setView('stats')}>統計</button>
+        </nav>
         <section>
           <h2>対局</h2>
           <ul className="games">
@@ -342,7 +363,11 @@ export function App() {
         </section>
       </aside>
 
-      {game ? (
+      {view === 'saved' ? (
+        <SavedView onOpen={(gameId, decisionId) => openGame(gameId, settings, decisionId)} />
+      ) : view === 'stats' ? (
+        <StatsView />
+      ) : game ? (
         <>
           <main className="main">
             <div className="toolbar">
@@ -444,6 +469,7 @@ export function App() {
                             ))}
                           </span>
                           <span className="loss">{pct(it.score)}</span>
+                          <span className="mark">{reviews[reviewKey(game.id, d.id)]?.gap ? '★' : ''}</span>
                         </button>
                       </li>
                     );
@@ -485,7 +511,7 @@ export function App() {
                                 ))}
                               </span>
                               <span className="loss">{pct(it.loss)}</span>
-                              <span className="mark">{isDone(it) ? '✓' : ''}</span>
+                              <span className="mark">{reviews[reviewKey(game.id, d.id)]?.gap ? '★' : ''}{isDone(it) ? '✓' : ''}</span>
                             </button>
                           </li>
                         );
@@ -515,7 +541,7 @@ export function App() {
                 </div>
                 <label className="check">
                   <input type="checkbox" checked={review.gap} onChange={(e) => saveReview({ gap: e.target.checked })} />
-                  分かっていなかった(あとで再出題する)
+                  ★ 保存する(「保存」の一覧に出る)
                 </label>
                 <textarea
                   key={current.decision.id}
@@ -525,9 +551,11 @@ export function App() {
                   onBlur={(e) => e.target.value !== review.memo && saveReview({ memo: e.target.value })}
                 />
                 <div className="reviewButtons">
-                  <button type="button" className="primary" onClick={checkAndNext}>
-                    {review.checked ? '次へ' : 'チェックして次へ'}
-                  </button>
+                  {tab === 'queue' ? (
+                    <button type="button" className="primary" onClick={checkAndNext}>
+                      {review.checked ? '次へ' : 'チェックして次へ'}
+                    </button>
+                  ) : null}
                   {review.checked ? (
                     <button type="button" onClick={() => saveReview({ checked: false })}>チェックを外す</button>
                   ) : null}

@@ -1,0 +1,94 @@
+// 保存した判断の一覧(対局をまたぐ)。行を押すと、その対局のその局面を開く。
+import { useEffect, useMemo, useState } from 'react';
+import { CAUSE_TAGS, type SavedItem } from '../core/types';
+import { BAKAZE_LABEL } from '../core/tiles';
+import { Tile } from './Tile';
+import { api } from './api';
+import { KIND_LABEL, actionLabel, toneClass } from './labels';
+
+function Action({ item, action }: { item: SavedItem; action: string }) {
+  const d = item.decision;
+  if (d.kind === 'dahai') return <Tile pai={action === d.actual && d.actualTile ? d.actualTile : action} title={actionLabel(d.kind, action)} />;
+  return <span className="actionText">{actionLabel(d.kind, action)}</span>;
+}
+
+export function SavedView({ onOpen }: { onOpen: (gameId: string, decisionId: string) => void }) {
+  const [items, setItems] = useState<SavedItem[] | null>(null);
+  const [tag, setTag] = useState<string | null>(null);
+  const [error, setError] = useState('');
+
+  useEffect(() => {
+    api.saved().then(setItems).catch((e) => setError(String(e.message || e)));
+  }, []);
+
+  const tagCounts = useMemo(() => {
+    const c: Record<string, number> = {};
+    for (const it of items ?? []) for (const t of it.review.tags) c[t] = (c[t] || 0) + 1;
+    return c;
+  }, [items]);
+  const shown = (items ?? []).filter((it) => !tag || it.review.tags.includes(tag));
+
+  return (
+    <main className="page">
+      <div className="pageHead">
+        <h2>保存した判断</h2>
+        <span className="count">{items ? `${shown.length} 件` : ''}</span>
+      </div>
+      <div className="tags">
+        <button type="button" className={`tag${tag === null ? ' on' : ''}`} onClick={() => setTag(null)}>すべて</button>
+        {CAUSE_TAGS.filter((t) => tagCounts[t]).map((t) => (
+          <button key={t} type="button" className={`tag${tag === t ? ' on' : ''}`} onClick={() => setTag(tag === t ? null : t)}>
+            {t} {tagCounts[t]}
+          </button>
+        ))}
+      </div>
+      {error ? <p className="message">{error}</p> : null}
+      {items && !items.length ? (
+        <p className="hint">まだ保存した判断はありません。反省キューや「AI同士の違い」で判断を開いて「保存する」に印を付けると、ここに並びます。</p>
+      ) : null}
+      <ul className="savedList">
+        {shown.map((it) => {
+          const d = it.decision;
+          // AI の最善手ごとに、推している AI をまとめる(自分の手と同じものは出さない)
+          const picks = new Map<string, string[]>();
+          for (const m of it.models) {
+            const ev = d.evals[m.id];
+            if (ev && ev.best !== d.actual) picks.set(ev.best, [...(picks.get(ev.best) ?? []), m.id]);
+          }
+          return (
+            <li key={it.key}>
+              <button type="button" className="savedItem" onClick={() => onOpen(it.gameId, d.id)}>
+                <span className="when">
+                  <strong>{it.date}時</strong>
+                  <small>
+                    {BAKAZE_LABEL[it.bakaze]}{it.kyoku}局 {it.honba}本場 ・ {it.jun}巡目 ・ {KIND_LABEL[d.kind]}
+                    {it.isSelf ? '' : ` ・ ${it.seatName}`}
+                  </small>
+                </span>
+                <span className="vs">
+                  <Action item={it} action={d.actual} />
+                  {picks.size ? <span className="arrow">→</span> : <span className="same">AI と同じ</span>}
+                  {[...picks.entries()].map(([action, ids]) => (
+                    <span key={action} className="pick">
+                      <span className="dots">
+                        {ids.map((id) => {
+                          const m = it.models.find((x) => x.id === id)!;
+                          return <span key={id} className={`dot ${toneClass(m, it.models)}`} title={m.label} />;
+                        })}
+                      </span>
+                      <Action item={it} action={action} />
+                    </span>
+                  ))}
+                </span>
+                <span className="note">
+                  {it.review.tags.map((t) => <span key={t} className="tag on">{t}</span>)}
+                  {it.review.memo ? <span className="memo">{it.review.memo}</span> : null}
+                </span>
+              </button>
+            </li>
+          );
+        })}
+      </ul>
+    </main>
+  );
+}

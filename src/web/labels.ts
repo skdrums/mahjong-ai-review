@@ -20,14 +20,7 @@ export function kyokuLabel(k: Kyoku): string {
 }
 
 /** その判断が何巡目か(その席の打牌の数 + 1) */
-export function junOf(k: Kyoku, d: Decision): number {
-  let n = 0;
-  for (let i = 0; i <= d.event && i < k.events.length; i++) {
-    const e = k.events[i];
-    if (e.type === 'dahai' && e.actor === d.seat) n++;
-  }
-  return n + 1;
-}
+export { junOf } from '../core/stats';
 
 export function pct(v: number): string {
   if (v > 0 && v < 0.005) return '<1%';

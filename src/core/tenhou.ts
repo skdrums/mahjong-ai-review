@@ -181,6 +181,7 @@ export function gameFromTenhouLog(xml: string, id: string, now = new Date()): Ga
         const yaku = nums(a.yaku);
         if (yaku.length) end.fan = yaku.reduce((sum, v, i) => (i % 2 ? sum + v : sum), 0);
         end.uradoraMarkers = nums(a.doraHaiUra).map((n) => tile(n, aka));
+        if (yaku.length) end.yakus = yaku.reduce<[number, number][]>((list, v, i) => (i % 2 ? list : [...list, [v, yaku[i + 1]]]), []);
         end.horaTehais = nums(a.hai).map((n) => tile(n, aka));
       } else {
         end.tenpais = [0, 1, 2, 3].map((i) => a[`hai${i}`] != null);

@@ -1,3 +1,5 @@
+import type { GameStats } from '../core/stats';
+import type { AiModel, SavedItem } from '../core/types';
 import type { Game, GameSummary, Review, ReviewMap } from '../core/types';
 
 export interface Settings {
@@ -40,6 +42,8 @@ export const api = {
   analyze: (id: string, engine: Engine) => call<Job>(`/api/games/${encodeURIComponent(id)}/analyze`, { method: 'POST', body: JSON.stringify({ engine }) }),
   jobs: () => call<Job[]>('/api/jobs'),
   engines: () => call<EngineInfo>('/api/engines'),
+  saved: () => call<SavedItem[]>('/api/saved'),
+  stats: () => call<{ games: GameStats[]; models: AiModel[] }>('/api/stats'),
   settings: () => call<Settings>('/api/settings'),
   saveSettings: (patch: Partial<Settings>) => call<Settings>('/api/settings', { method: 'PUT', body: JSON.stringify(patch) }),
 };
