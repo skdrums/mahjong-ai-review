@@ -1,0 +1,77 @@
+// ローカル専用の小さな API サーバー(127.0.0.1 のみ)。dist/ があれば画面も配る。
+import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
+import { existsSync, readFileSync, statSync } from 'node:fs';
+import { extname, join, normalize, resolve } from 'node:path';
+import { DATA_DIR, getGame, getReviews, getSettings, importNaga, listGames, saveReview, saveSettings } from './store';
+
+const PORT = Number(process.env.API_PORT || 5178);
+const DIST = resolve('dist');
+const MIME: Record<string, string> = {
+  '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.png': 'image/png', '.svg': 'image/svg+xml', '.json': 'application/json',
+};
+
+function send(res: ServerResponse, status: number, body: unknown) {
+  res.writeHead(status, { 'content-type': 'application/json; charset=utf-8' });
+  res.end(JSON.stringify(body));
+}
+
+async function readBody(req: IncomingMessage): Promise<any> {
+  const chunks: Buffer[] = [];
+  for await (const c of req) chunks.push(c as Buffer);
+  const text = Buffer.concat(chunks).toString('utf8');
+  return text ? JSON.parse(text) : {};
+}
+
+async function api(req: IncomingMessage, res: ServerResponse, path: string) {
+  const method = req.method || 'GET';
+  let m: RegExpMatchArray | null;
+  if (path === '/api/games' && method === 'GET') return send(res, 200, listGames());
+  if ((m = path.match(/^\/api\/games\/([^/]+)$/)) && method === 'GET') {
+    const game = getGame(decodeURIComponent(m[1]));
+    return game ? send(res, 200, game) : send(res, 404, { error: '対局がありません' });
+  }
+  if (path === '/api/import' && method === 'POST') {
+    const body = await readBody(req);
+    const inputs: string[] = (Array.isArray(body.urls) ? body.urls : []).map(String).filter((s: string) => s.trim());
+    if (!inputs.length) return send(res, 400, { error: 'URL がありません' });
+    return send(res, 200, await importNaga(inputs));
+  }
+  if (path === '/api/reviews' && method === 'GET') return send(res, 200, getReviews());
+  if (path === '/api/reviews' && method === 'PUT') {
+    const body = await readBody(req);
+    if (typeof body.key !== 'string' || !body.review) return send(res, 400, { error: 'key と review が必要です' });
+    const r = body.review;
+    return send(res, 200, saveReview(body.key, {
+      checked: !!r.checked, tags: Array.isArray(r.tags) ? r.tags.map(String) : [], memo: String(r.memo || ''), gap: !!r.gap, updatedAt: '',
+    }));
+  }
+  if (path === '/api/settings' && method === 'GET') return send(res, 200, getSettings());
+  if (path === '/api/settings' && method === 'PUT') {
+    const body = await readBody(req);
+    const patch: Record<string, unknown> = {};
+    if (typeof body.selfName === 'string') patch.selfName = body.selfName.trim();
+    if (typeof body.includeC === 'boolean') patch.includeC = body.includeC;
+    return send(res, 200, saveSettings(patch));
+  }
+  return send(res, 404, { error: 'not found' });
+}
+
+function serveStatic(res: ServerResponse, path: string) {
+  let file = normalize(join(DIST, path));
+  if (!file.startsWith(DIST) || !existsSync(file) || statSync(file).isDirectory()) file = join(DIST, 'index.html');
+  if (!existsSync(file)) { res.writeHead(404); res.end('dist/ がありません。npm run build を実行するか、npm run dev を使ってください'); return; }
+  res.writeHead(200, { 'content-type': MIME[extname(file)] || 'application/octet-stream' });
+  res.end(readFileSync(file));
+}
+
+createServer(async (req, res) => {
+  const path = new URL(req.url || '/', 'http://localhost').pathname;
+  try {
+    if (path.startsWith('/api/')) await api(req, res, path);
+    else serveStatic(res, path);
+  } catch (e) {
+    send(res, 500, { error: e instanceof Error ? e.message : String(e) });
+  }
+}).listen(PORT, '127.0.0.1', () => {
+  console.log(`mahjong-ai-review  http://127.0.0.1:${PORT}  (data: ${DATA_DIR})`);
+});

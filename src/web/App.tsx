@@ -1,0 +1,415 @@
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { nextStop } from '../core/board';
+import { nagaViewerUrl } from '../core/naga';
+import { TIERS, TIER_LABEL, buildQueue, reviewKey, selfSeatOf, type QueueItem } from '../core/queue';
+import { CAUSE_TAGS, type AiModel, type Decision, type Game, type GameSummary, type Review, type ReviewMap } from '../core/types';
+import { BoardView } from './BoardView';
+import { Tile } from './Tile';
+import { api, type Settings } from './api';
+import { KIND_LABEL, VERDICT_LABEL, actionLabel, junOf, kyokuLabel, pct } from './labels';
+
+const EMPTY_REVIEW: Review = { checked: false, tags: [], memo: '', gap: false, updatedAt: '' };
+
+interface Pos {
+  k: number;
+  e: number;
+}
+
+function ActionView({ d, action }: { d: Decision; action: string }) {
+  if (d.kind === 'dahai') return <Tile pai={action === d.actual && d.actualTile ? d.actualTile : action} title={actionLabel(d.kind, action)} />;
+  return <span className="actionText">{actionLabel(d.kind, action)}</span>;
+}
+
+/** 今の局面の判断1つぶんの表(選択肢 × AI) */
+function DecisionDetail({ d, models }: { d: Decision; models: AiModel[] }) {
+  const shown = models.filter((m) => d.evals[m.id]);
+  const actions: string[] = [];
+  for (const m of shown) for (const o of d.evals[m.id].options) if (!actions.includes(o.action)) actions.push(o.action);
+  const score = (a: string) => Math.max(...shown.map((m) => d.evals[m.id].options.find((o) => o.action === a)?.value ?? 0));
+  actions.sort((a, b) => score(b) - score(a));
+  const rows = actions.filter((a, i) => i < 6 || a === d.actual);
+  return (
+    <div className="detail">
+      <div className="detailHead">
+        <span className="kind">{KIND_LABEL[d.kind]}</span>
+        {d.kind === 'call' && d.actualTile ? <Tile pai={d.actualTile} /> : null}
+        {shown.map((m) => (
+          <span key={m.id} className={`chip v-${d.evals[m.id].verdict}`}>
+            {m.label} {VERDICT_LABEL[d.evals[m.id].verdict]}
+          </span>
+        ))}
+      </div>
+      <table>
+        <thead>
+          <tr>
+            <th />
+            {shown.map((m, i) => (
+              <th key={m.id}>
+                <span className={`dot tone${(i % 3) + 1}`} />
+                {m.label}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((a) => (
+            <tr key={a} className={a === d.actual ? 'actual' : ''}>
+              <td className="opt">
+                <ActionView d={d} action={a} />
+                {a === d.actual ? <span className="me">自分</span> : null}
+              </td>
+              {shown.map((m, i) => {
+                const ev = d.evals[m.id];
+                const v = ev.options.find((o) => o.action === a)?.value ?? 0;
+                return (
+                  <td key={m.id}>
+                    <span className="hbar">
+                      <span className={`fill tone${(i % 3) + 1}`} style={{ width: `${v * 100}%` }} />
+                    </span>
+                    <span className={`num${ev.best === a ? ' best' : ''}`}>{pct(v)}</span>
+                  </td>
+                );
+              })}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+export function App() {
+  const [games, setGames] = useState<GameSummary[]>([]);
+  const [settings, setSettings] = useState<Settings>({ selfName: 'skdrums', includeC: false });
+  const [reviews, setReviews] = useState<ReviewMap>({});
+  const [game, setGame] = useState<Game | null>(null);
+  const [pos, setPos] = useState<Pos>({ k: 0, e: -1 });
+  const [viewpoint, setViewpoint] = useState(0);
+  const [selected, setSelected] = useState<string | null>(null); // 選んでいる反省項目(判断 ID)
+  const [hideDone, setHideDone] = useState(false);
+  const [importText, setImportText] = useState('');
+  const [message, setMessage] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  const reloadGames = useCallback(async () => setGames(await api.games()), []);
+
+  useEffect(() => {
+    (async () => {
+      const [s, r, g] = await Promise.all([api.settings(), api.reviews(), api.games()]);
+      setSettings(s);
+      setReviews(r);
+      setGames(g);
+      const fromHash = decodeURIComponent(location.hash.replace(/^#/, ''));
+      const first = g.find((x) => x.id === fromHash) ?? g[0];
+      if (first) openGame(first.id, s);
+    })().catch((e) => setMessage(String(e.message || e)));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const selfSeat = game ? selfSeatOf(game.names, settings.selfName) : 0;
+  const queue = useMemo(() => (game ? buildQueue(game, { seat: selfSeat, includeC: settings.includeC }) : []), [game, selfSeat, settings.includeC]);
+  const isDone = useCallback((it: QueueItem) => !!(game && reviews[reviewKey(game.id, it.decision.id)]?.checked), [game, reviews]);
+  const visible = useMemo(() => queue.filter((it) => !hideDone || !isDone(it) || it.decision.id === selected), [queue, hideDone, isDone, selected]);
+  const current = queue.find((it) => it.decision.id === selected) ?? null;
+
+  const goToItem = useCallback((it: QueueItem) => {
+    setSelected(it.decision.id);
+    setPos({ k: it.decision.kyoku, e: it.decision.event });
+    setViewpoint(it.decision.seat);
+  }, []);
+
+  async function openGame(id: string, s: Settings = settings) {
+    const g = await api.game(id);
+    const seat = selfSeatOf(g.names, s.selfName);
+    setGame(g);
+    setViewpoint(seat);
+    location.hash = encodeURIComponent(id);
+    const q = buildQueue(g, { seat, includeC: s.includeC });
+    if (q.length) {
+      setSelected(q[0].decision.id);
+      setPos({ k: q[0].decision.kyoku, e: q[0].decision.event });
+    } else {
+      setSelected(null);
+      setPos({ k: 0, e: -1 });
+    }
+  }
+
+  const step = useCallback(
+    (dir: 1 | -1) => {
+      if (!game) return;
+      setPos((p) => {
+        const k = game.kyokus[p.k];
+        if (dir === 1 && p.e >= k.events.length - 1) return p.k < game.kyokus.length - 1 ? { k: p.k + 1, e: -1 } : p;
+        if (dir === -1 && p.e <= -1) return p.k > 0 ? { k: p.k - 1, e: game.kyokus[p.k - 1].events.length - 1 } : p;
+        return { k: p.k, e: nextStop(k, p.e, dir) };
+      });
+    },
+    [game],
+  );
+  const stepKyoku = useCallback(
+    (dir: 1 | -1) => {
+      if (!game) return;
+      setPos((p) => ({ k: Math.max(0, Math.min(game.kyokus.length - 1, p.k + dir)), e: -1 }));
+    },
+    [game],
+  );
+  const stepItem = useCallback(
+    (dir: 1 | -1) => {
+      if (!visible.length) return;
+      const i = visible.findIndex((it) => it.decision.id === selected);
+      const next = visible[Math.max(0, Math.min(visible.length - 1, i < 0 ? 0 : i + dir))];
+      if (next) goToItem(next);
+    },
+    [visible, selected, goToItem],
+  );
+
+  const saveReview = useCallback(
+    async (patch: Partial<Review>) => {
+      if (!game || !current) return;
+      const key = reviewKey(game.id, current.decision.id);
+      const next = { ...(reviews[key] ?? EMPTY_REVIEW), ...patch };
+      setReviews((r) => ({ ...r, [key]: next }));
+      try {
+        await api.saveReview(key, next);
+        if ('checked' in patch) reloadGames();
+      } catch (e) {
+        setMessage(`保存に失敗しました: ${e instanceof Error ? e.message : e}`);
+      }
+    },
+    [game, current, reviews, reloadGames],
+  );
+
+  const checkAndNext = useCallback(async () => {
+    if (!current) return;
+    const i = queue.findIndex((it) => it.decision.id === current.decision.id);
+    const next = queue.slice(i + 1).find((it) => !isDone(it));
+    await saveReview({ checked: true });
+    if (next) goToItem(next);
+  }, [current, queue, isDone, saveReview, goToItem]);
+
+  useEffect(() => {
+    const onKey = (ev: KeyboardEvent) => {
+      const el = ev.target as HTMLElement;
+      if (el.tagName === 'TEXTAREA' || el.tagName === 'INPUT') return;
+      if (ev.key === 'ArrowRight') { ev.preventDefault(); ev.shiftKey ? stepKyoku(1) : step(1); }
+      else if (ev.key === 'ArrowLeft') { ev.preventDefault(); ev.shiftKey ? stepKyoku(-1) : step(-1); }
+      else if (ev.key === 'n' || ev.key === 'N') stepItem(1);
+      else if (ev.key === 'p' || ev.key === 'P') stepItem(-1);
+      else if (ev.key === 'Enter') { ev.preventDefault(); checkAndNext(); }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [step, stepKyoku, stepItem, checkAndNext]);
+
+  async function doImport() {
+    const urls = importText.split(/\s+/).filter(Boolean);
+    if (!urls.length) return;
+    setBusy(true);
+    setMessage('');
+    try {
+      const results = await api.importNaga(urls);
+      const ng = results.filter((r) => !r.ok);
+      setMessage(ng.length ? ng.map((r) => `取り込めませんでした: ${r.error}`).join(' / ') : `${results.length}件を取り込みました`);
+      if (!ng.length) setImportText('');
+      await reloadGames();
+      const ok = results.find((r) => r.ok);
+      if (ok?.gameId) await openGame(ok.gameId);
+    } catch (e) {
+      setMessage(String(e instanceof Error ? e.message : e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function changeSettings(patch: Partial<Settings>) {
+    const s = await api.saveSettings(patch);
+    setSettings(s);
+    reloadGames();
+  }
+
+  // 今の局面で、手前の席がした判断
+  const here = useMemo(
+    () => (game ? game.decisions.filter((d) => d.kyoku === pos.k && d.event === pos.e && d.seat === viewpoint) : []),
+    [game, pos, viewpoint],
+  );
+  const dahaiHere = here.find((d) => d.kind === 'dahai') ?? null;
+  const review = game && current ? reviews[reviewKey(game.id, current.decision.id)] ?? EMPTY_REVIEW : EMPTY_REVIEW;
+  const doneCount = queue.filter(isDone).length;
+
+  return (
+    <div className="app">
+      <aside className="side">
+        <h1>麻雀AIレビュー</h1>
+        <section>
+          <h2>対局</h2>
+          <ul className="games">
+            {games.map((g) => (
+              <li key={g.id}>
+                <button type="button" className={game?.id === g.id ? 'on' : ''} onClick={() => openGame(g.id)}>
+                  <span className="date">{g.date}時</span>
+                  <span className="rank">{g.rank}位 {g.finalScores[g.selfSeat].toLocaleString()}</span>
+                  <span className={`prog${g.queue.total && g.queue.done >= g.queue.total ? ' done' : ''}`}>
+                    {g.queue.done}/{g.queue.total}
+                  </span>
+                </button>
+              </li>
+            ))}
+            {!games.length ? <li className="empty">まだ対局がありません。下に NAGA の解析レポートの URL を貼ってください。</li> : null}
+          </ul>
+        </section>
+        <section>
+          <h2>取り込み</h2>
+          <textarea value={importText} onChange={(e) => setImportText(e.target.value)} placeholder="NAGA の解析レポートの URL(改行で複数)" rows={3} />
+          <button type="button" className="primary" onClick={doImport} disabled={busy || !importText.trim()}>
+            {busy ? '取り込み中…' : '取り込む'}
+          </button>
+          {message ? <p className="message">{message}</p> : null}
+        </section>
+        <section>
+          <h2>設定</h2>
+          <label className="field">
+            自分の名前
+            <input defaultValue={settings.selfName} key={settings.selfName} onBlur={(e) => e.target.value.trim() !== settings.selfName && changeSettings({ selfName: e.target.value })} />
+          </label>
+          <label className="check">
+            <input type="checkbox" checked={settings.includeC} onChange={(e) => changeSettings({ includeC: e.target.checked })} />
+            1つのAIとだけ不一致(C)も出す
+          </label>
+        </section>
+        <section className="keys">
+          <h2>キー操作</h2>
+          <p>← → 手順 / Shift+← → 局</p>
+          <p>N P 次・前の項目 / Enter チェックして次へ</p>
+        </section>
+      </aside>
+
+      {game ? (
+        <>
+          <main className="main">
+            <div className="toolbar">
+              <button type="button" onClick={() => stepKyoku(-1)}>◀◀ 前の局</button>
+              <button type="button" onClick={() => step(-1)}>◀</button>
+              <span className="where">
+                {kyokuLabel(game.kyokus[pos.k])} ・ {Math.max(0, pos.e + 1)}/{game.kyokus[pos.k].events.length}
+              </span>
+              <button type="button" onClick={() => step(1)}>▶</button>
+              <button type="button" onClick={() => stepKyoku(1)}>次の局 ▶▶</button>
+              <span className="legend">
+                {game.models.map((m, i) => (
+                  <span key={m.id}>
+                    <span className={`dot tone${(i % 3) + 1}`} />
+                    {m.label}
+                  </span>
+                ))}
+              </span>
+              {game.sources.naga ? (
+                <a href={nagaViewerUrl(game.sources.naga)} target="_blank" rel="noreferrer">NAGAで開く</a>
+              ) : null}
+            </div>
+            <BoardView game={game} kyokuIndex={pos.k} eventIndex={pos.e} viewpoint={viewpoint} dahai={dahaiHere} models={game.models} onViewpoint={setViewpoint} />
+            <div className="details">
+              {here.map((d) => (
+                <DecisionDetail key={d.id} d={d} models={game.models} />
+              ))}
+              {!here.length ? <p className="hint">この局面に手前の席の判断はありません。</p> : null}
+            </div>
+          </main>
+
+          <aside className="queue">
+            <div className="queueHead">
+              <h2>反省キュー</h2>
+              <span className="prog">{doneCount}/{queue.length}</span>
+              <label className="check">
+                <input type="checkbox" checked={hideDone} onChange={(e) => setHideDone(e.target.checked)} />
+                済みを隠す
+              </label>
+            </div>
+            <div className="queueList">
+              {TIERS.map((tier) => {
+                const items = visible.filter((it) => it.tier === tier);
+                if (!items.length) return null;
+                return (
+                  <div key={tier}>
+                    <h3>
+                      <span className={`tier tier${tier}`}>{tier}</span>
+                      {TIER_LABEL[tier]}
+                      <span className="count">{items.length}</span>
+                    </h3>
+                    <ul>
+                      {items.map((it) => {
+                        const d = it.decision;
+                        const k = game.kyokus[d.kyoku];
+                        const bests = [...new Set(it.disagree.map((id) => d.evals[id].best))];
+                        return (
+                          <li key={d.id}>
+                            <button type="button" className={`item${selected === d.id ? ' on' : ''}${isDone(it) ? ' done' : ''}`} onClick={() => goToItem(it)}>
+                              <span className="whereK">
+                                {kyokuLabel(k)}
+                                <small>{junOf(k, d)}巡目 ・ {KIND_LABEL[d.kind]}</small>
+                              </span>
+                              <span className="vs">
+                                <ActionView d={d} action={d.actual} />
+                                <span className="arrow">→</span>
+                                {bests.map((a) => (
+                                  <ActionView key={a} d={d} action={a} />
+                                ))}
+                              </span>
+                              <span className="loss">{pct(it.loss)}</span>
+                              <span className="mark">{isDone(it) ? '✓' : ''}</span>
+                            </button>
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  </div>
+                );
+              })}
+              {!queue.length ? <p className="hint">AI と食い違った判断はありません。</p> : null}
+            </div>
+
+            {current ? (
+              <div className="review">
+                <h3>この判断の記録</h3>
+                <div className="tags">
+                  {CAUSE_TAGS.map((t) => (
+                    <button
+                      key={t}
+                      type="button"
+                      className={`tag${review.tags.includes(t) ? ' on' : ''}`}
+                      onClick={() => saveReview({ tags: review.tags.includes(t) ? review.tags.filter((x) => x !== t) : [...review.tags, t] })}
+                    >
+                      {t}
+                    </button>
+                  ))}
+                </div>
+                <label className="check">
+                  <input type="checkbox" checked={review.gap} onChange={(e) => saveReview({ gap: e.target.checked })} />
+                  分かっていなかった(あとで再出題する)
+                </label>
+                <textarea
+                  key={current.decision.id}
+                  defaultValue={review.memo}
+                  placeholder="メモ(なぜそう打ったか、次はどうするか)"
+                  rows={3}
+                  onBlur={(e) => e.target.value !== review.memo && saveReview({ memo: e.target.value })}
+                />
+                <div className="reviewButtons">
+                  <button type="button" className="primary" onClick={checkAndNext}>
+                    {review.checked ? '次へ' : 'チェックして次へ'}
+                  </button>
+                  {review.checked ? (
+                    <button type="button" onClick={() => saveReview({ checked: false })}>チェックを外す</button>
+                  ) : null}
+                </div>
+              </div>
+            ) : null}
+          </aside>
+        </>
+      ) : (
+        <main className="main emptyMain">
+          <p>左の「取り込み」に NAGA の解析レポートの URL を貼ると、反省キューと牌譜が開きます。</p>
+        </main>
+      )}
+    </div>
+  );
+}

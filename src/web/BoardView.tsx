@@ -1,0 +1,169 @@
+import { boardAt, type Meld } from '../core/board';
+import { BAKAZE_LABEL, kindOf } from '../core/tiles';
+import type { AiModel, Decision, Game, Tile as TileCode } from '../core/types';
+import { Tile } from './Tile';
+import { pct } from './labels';
+
+interface Props {
+  game: Game;
+  kyokuIndex: number;
+  eventIndex: number;
+  /** 手前に置く席 */
+  viewpoint: number;
+  /** 今の局面での手前の席の打牌判断(あれば手牌の上にゲージを出す) */
+  dahai: Decision | null;
+  models: AiModel[];
+  onViewpoint: (seat: number) => void;
+}
+
+const WIND = ['東', '南', '西', '北'];
+
+function MeldView({ meld, seat }: { meld: Meld; seat: number }) {
+  if (meld.type === 'ankan') {
+    const c = meld.consumed;
+    return (
+      <span className="meld">
+        <Tile pai="?" back />
+        <Tile pai={c[1]} />
+        <Tile pai={c[2]} />
+        <Tile pai="?" back />
+      </span>
+    );
+  }
+  // 鳴いた相手の方向に、鳴いた牌を横向きで置く(上家=左、対面=中、下家=右)
+  const rel = meld.from != null ? (meld.from - seat + 4) % 4 : 3;
+  const at = rel === 3 ? 0 : rel === 2 ? 1 : meld.consumed.length;
+  const tiles: { pai: TileCode; side: boolean }[] = meld.consumed.map((pai) => ({ pai, side: false }));
+  const called: { pai: TileCode; side: boolean }[] = [];
+  if (meld.called) called.push({ pai: meld.called, side: true });
+  if (meld.added) called.push({ pai: meld.added, side: true });
+  tiles.splice(at, 0, ...called);
+  return (
+    <span className="meld">
+      {tiles.map((t, i) => (
+        <Tile key={i} pai={t.pai} side={t.side} />
+      ))}
+    </span>
+  );
+}
+
+function Gauge({ pai, dahai, models }: { pai: TileCode; dahai: Decision; models: AiModel[] }) {
+  const kind = kindOf(pai);
+  return (
+    <span className="gauge">
+      {models.map((m, i) => {
+        const ev = dahai.evals[m.id];
+        const v = ev?.options.find((o) => o.action === kind)?.value ?? 0;
+        return (
+          <span
+            key={m.id}
+            className={`bar tone${(i % 3) + 1}`}
+            style={{ height: v > 0.0005 ? `${Math.max(4, v * 100)}%` : 0 }}
+            title={`${m.label}: ${pct(v)}`}
+          />
+        );
+      })}
+    </span>
+  );
+}
+
+export function BoardView({ game, kyokuIndex, eventIndex, viewpoint, dahai, models, onViewpoint }: Props) {
+  const k = game.kyokus[kyokuIndex];
+  const b = boardAt(k, eventIndex);
+  const atEnd = eventIndex >= k.events.length - 1;
+
+  // 実際に切った牌を1枚だけ持ち上げる(赤とふつうの5を区別。無ければ同じ種類の最初の1枚)
+  let liftIndex = -1; // 手牌の index。ツモ牌は hand.length
+  if (dahai) {
+    const all = [...b.hands[viewpoint], ...(b.tsumo[viewpoint] ? [b.tsumo[viewpoint] as TileCode] : [])];
+    const want = dahai.actualTile ?? dahai.actual;
+    liftIndex = all.lastIndexOf(want);
+    if (liftIndex < 0) liftIndex = all.map(kindOf).lastIndexOf(dahai.actual);
+  }
+
+  return (
+    <div className="board">
+      {[0, 1, 2, 3].map((rel) => {
+        const seat = (viewpoint + rel) % 4;
+        const isSelf = rel === 0;
+        const hand = b.hands[seat];
+        const tsumo = b.tsumo[seat];
+        const wind = WIND[(seat - k.oya + 4) % 4];
+        return (
+          <div key={seat} className={`seat rot${rel}`}>
+            <button type="button" className={`plate${b.last && 'actor' in b.last && b.last.actor === seat ? ' turn' : ''}`} onClick={() => onViewpoint(seat)} title="この席を手前にする">
+              <span className="wind">{wind}</span>
+              <span className="name">{game.names[seat]}</span>
+              <span className="score">{b.scores[seat].toLocaleString()}</span>
+              {b.reached[seat] ? <span className="stick" /> : null}
+            </button>
+            <div className="river">
+              {b.rivers[seat].map((r, i) => (
+                <Tile key={i} pai={r.pai} side={r.riichi} className={`${r.taken ? 'taken' : ''}${r.tsumogiri ? ' tsumogiri' : ''}`} />
+              ))}
+            </div>
+            <div className="handrow">
+              <span className="hand">
+                {hand.map((pai, i) => (
+                  <span key={i} className={`slot${isSelf && liftIndex === i ? ' lift' : ''}`}>
+                    {isSelf && dahai ? <Gauge pai={pai} dahai={dahai} models={models} /> : null}
+                    <Tile pai={pai} />
+                  </span>
+                ))}
+                {tsumo ? (
+                  <span className={`slot tsumo${isSelf && liftIndex === hand.length ? ' lift' : ''}`}>
+                    {isSelf && dahai ? <Gauge pai={tsumo} dahai={dahai} models={models} /> : null}
+                    <Tile pai={tsumo} />
+                  </span>
+                ) : null}
+              </span>
+              {b.melds[seat].length ? (
+                <span className="melds">
+                  {[...b.melds[seat]].reverse().map((m, i) => (
+                    <MeldView key={i} meld={m} seat={seat} />
+                  ))}
+                </span>
+              ) : null}
+            </div>
+          </div>
+        );
+      })}
+
+      <div className="center">
+        <div className="kyoku">
+          {BAKAZE_LABEL[k.bakaze]}
+          {k.kyoku}局
+        </div>
+        <div className="sub">
+          {k.honba}本場 ・ 供託{b.kyotaku}
+        </div>
+        <div className="dora">
+          {b.doraMarkers.map((d, i) => (
+            <Tile key={i} pai={d} />
+          ))}
+        </div>
+        <div className="sub">残り {b.left}</div>
+      </div>
+
+      {atEnd && k.ends.length ? (
+        <div className="result">
+          {k.ends.map((e, i) => (
+            <div key={i} className="resultRow">
+              <strong>
+                {e.type === 'ryukyoku'
+                  ? '流局'
+                  : e.actor === e.target
+                    ? `${game.names[e.actor ?? 0]} ツモ`
+                    : `${game.names[e.actor ?? 0]} ロン ← ${game.names[e.target ?? 0]}`}
+              </strong>
+              {e.type === 'hora' && e.fan != null ? <span>{e.hu}符{e.fan}翻</span> : null}
+              <span className="deltas">
+                {e.deltas.map((d, s) => (d ? <span key={s} className={d > 0 ? 'plus' : 'minus'}>{game.names[s]} {d > 0 ? '+' : ''}{d.toLocaleString()}</span> : null))}
+              </span>
+            </div>
+          ))}
+        </div>
+      ) : null}
+    </div>
+  );
+}
