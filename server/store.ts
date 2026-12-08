@@ -1,12 +1,14 @@
 // 保存先は data/(git 管理外)。半荘は data/games/{id}.json、反省の記録は data/reviews.json。
-import { mkdirSync, readFileSync, readdirSync, renameSync, writeFileSync, existsSync } from 'node:fs';
+import { mkdirSync, readFileSync, readdirSync, renameSync, statSync, writeFileSync, existsSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { gunzipSync } from 'node:zlib';
 import { carryEngine } from '../src/core/joint';
 import { MIAI_MODES, type MiaiMode } from '../src/core/miai';
 import { gameFromNagaReport, nagaReportIdFromUrl, nagaReportUrl } from '../src/core/naga';
+import { gameFromTenhouLog, tenhouLogIdFromInput, tenhouLogUrl } from '../src/core/tenhou';
 import { buildQueue, queueProgress, selfSeatOf } from '../src/core/queue';
-import type { Game, GameSummary, Review, ReviewMap } from '../src/core/types';
+import { junOf, seatStats, type GameStats } from '../src/core/stats';
+import type { AiModel, Game, GameSummary, Review, ReviewMap, SavedItem } from '../src/core/types';
 
 export const DATA_DIR = resolve(process.env.DATA_DIR || 'data');
 const GAMES_DIR = join(DATA_DIR, 'games');
@@ -102,6 +104,54 @@ export function listGames(): GameSummary[] {
     .sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : a.id < b.id ? 1 : -1));
 }
 
+/** 保存の印が付いた判断を、新しい順に */
+export function savedItems(): SavedItem[] {
+  const settings = getSettings();
+  const games = new Map<string, Game | null>();
+  const out: SavedItem[] = [];
+  for (const [key, review] of Object.entries(getReviews())) {
+    if (!review.gap) continue;
+    const at = key.indexOf('|');
+    const gameId = key.slice(0, at);
+    if (!games.has(gameId)) games.set(gameId, getGame(gameId));
+    const game = games.get(gameId);
+    const decision = game?.decisions.find((d) => d.id === key.slice(at + 1));
+    if (!game || !decision) continue; // 対局を消した、解析し直して判断が無くなった
+    const k = game.kyokus[decision.kyoku];
+    out.push({
+      key, gameId, date: game.date, bakaze: k.bakaze, kyoku: k.kyoku, honba: k.honba, jun: junOf(k, decision),
+      seatName: game.names[decision.seat], isSelf: decision.seat === selfSeatOf(game.names, settings.selfName),
+      decision, models: game.models, review,
+    });
+  }
+  return out.sort((a, b) => (a.review.updatedAt < b.review.updatedAt ? 1 : -1));
+}
+
+// 統計は半荘ごとに数え直すと重い(向聴数の計算)ので、ファイルが変わるまで覚えておく
+const statsCache = new Map<string, { stamp: number; names: string[]; date: string; seats: GameStats['seats']; models: AiModel[] }>();
+
+/** 対局ごとの回数(古い順)と、出てくる AI の一覧 */
+export function allStats(): { games: GameStats[]; models: AiModel[] } {
+  if (!existsSync(GAMES_DIR)) return { games: [], models: [] };
+  const settings = getSettings();
+  const games: GameStats[] = [];
+  const models = new Map<string, AiModel>();
+  for (const f of readdirSync(GAMES_DIR).filter((x) => x.endsWith('.json'))) {
+    const path = join(GAMES_DIR, f);
+    const stamp = statSync(path).mtimeMs;
+    let c = statsCache.get(f);
+    if (!c || c.stamp !== stamp) {
+      const game = readJson<Game>(path, null as never);
+      c = { stamp, names: game.names, date: game.date, seats: seatStats(game), models: game.models };
+      statsCache.set(f, c);
+    }
+    for (const m of c.models) models.set(m.id, m);
+    games.push({ id: f.replace(/\.json$/, ''), date: c.date, names: c.names, selfSeat: selfSeatOf(c.names, settings.selfName), seats: c.seats });
+  }
+  games.sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : a.id < b.id ? -1 : 1));
+  return { games, models: [...models.values()] };
+}
+
 async function fetchNagaReport(reportId: string): Promise<unknown> {
   const res = await fetch(nagaReportUrl(reportId));
   if (!res.ok) throw new Error(`NAGA のレポートを取得できません(HTTP ${res.status})`);
@@ -115,20 +165,40 @@ export interface ImportResult {
   input: string;
   ok: boolean;
   gameId?: string;
+  /** もう取り込んであったので何もしなかった */
+  existing?: boolean;
   error?: string;
 }
 
-/** NAGA の解析レポート URL(または ID)を取り込む。同じ牌譜は上書き(反省の記録と他の AI の結果は残る) */
-export async function importNaga(inputs: string[]): Promise<ImportResult[]> {
+async function fetchTenhouLog(id: string): Promise<string> {
+  const res = await fetch(tenhouLogUrl(id));
+  if (!res.ok) throw new Error(`天鳳の牌譜を取得できませんでした(HTTP ${res.status})`);
+  return res.text();
+}
+
+/**
+ * 取り込み。1 件ごとに、天鳳の牌譜リンク(または牌譜 ID)か、NAGA の解析レポートの URL(または ID)かを見分ける。
+ *   - 天鳳: 手順だけの半荘を作る(AI の評価は無し)。もう取り込んである半荘は、そのまま残す
+ *   - NAGA: 同じ牌譜は上書きする(反省の記録と他の AI の結果は残る)
+ */
+export async function importGames(inputs: string[]): Promise<ImportResult[]> {
   const out: ImportResult[] = [];
   for (const input of inputs) {
     try {
+      const logId = tenhouLogIdFromInput(input);
+      if (logId) {
+        if (getGame(logId)) { out.push({ input, ok: true, gameId: logId, existing: true }); continue; }
+        saveGame(gameFromTenhouLog(await fetchTenhouLog(logId), logId));
+        out.push({ input, ok: true, gameId: logId });
+        continue;
+      }
       const reportId = nagaReportIdFromUrl(input);
-      if (!reportId) throw new Error('NAGA の解析レポートの URL ではありません');
+      if (!reportId) throw new Error('天鳳の牌譜リンクでも NAGA の解析レポートの URL でもありません');
       let game = gameFromNagaReport(await fetchNagaReport(reportId), reportId);
       // 取り込み直しでも、他の AI の解析結果は残す
       const old = getGame(game.id);
       if (old) for (const engine of new Set(old.models.map((m) => m.engine))) if (engine !== 'naga') game = carryEngine(game, old, engine);
+      if (old?.sources.tenhou) game.sources.tenhou = old.sources.tenhou;
       saveGame(game);
       out.push({ input, ok: true, gameId: game.id });
     } catch (e) {

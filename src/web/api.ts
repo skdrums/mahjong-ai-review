@@ -1,3 +1,5 @@
+import type { GameStats } from '../core/stats';
+import type { AiModel, SavedItem } from '../core/types';
 import type { Game, GameSummary, Review, ReviewMap } from '../core/types';
 
 export interface Settings {
@@ -21,6 +23,7 @@ export interface ImportResult {
   ok: boolean;
   gameId?: string;
   error?: string;
+  existing?: boolean;
 }
 
 async function call<T>(path: string, init?: RequestInit): Promise<T> {
@@ -33,12 +36,14 @@ async function call<T>(path: string, init?: RequestInit): Promise<T> {
 export const api = {
   games: () => call<GameSummary[]>('/api/games'),
   game: (id: string) => call<Game>(`/api/games/${encodeURIComponent(id)}`),
-  importNaga: (urls: string[]) => call<ImportResult[]>('/api/import', { method: 'POST', body: JSON.stringify({ urls }) }),
+  importGames: (urls: string[]) => call<ImportResult[]>('/api/import', { method: 'POST', body: JSON.stringify({ urls }) }),
   reviews: () => call<ReviewMap>('/api/reviews'),
   saveReview: (key: string, review: Review) => call<Review>('/api/reviews', { method: 'PUT', body: JSON.stringify({ key, review }) }),
   analyze: (id: string, engine: Engine) => call<Job>(`/api/games/${encodeURIComponent(id)}/analyze`, { method: 'POST', body: JSON.stringify({ engine }) }),
   jobs: () => call<Job[]>('/api/jobs'),
   engines: () => call<EngineInfo>('/api/engines'),
+  saved: () => call<SavedItem[]>('/api/saved'),
+  stats: () => call<{ games: GameStats[]; models: AiModel[] }>('/api/stats'),
   settings: () => call<Settings>('/api/settings'),
   saveSettings: (patch: Partial<Settings>) => call<Settings>('/api/settings', { method: 'PUT', body: JSON.stringify(patch) }),
 };

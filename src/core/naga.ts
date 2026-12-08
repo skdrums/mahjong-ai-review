@@ -140,6 +140,7 @@ function cleanEnd(e: Raw): KyokuEnd {
     fan: e.fan,
     hu: e.hu,
     uradoraMarkers: Array.isArray(e.uradora_markers) ? e.uradora_markers.map(tile136) : undefined,
+    yakus: Array.isArray(e.yakus_detail) ? e.yakus_detail.map((y: number[]) => [y[0], y[1]] as [number, number]) : undefined,
     horaTehais: e.hora_tehais,
     tenpais: e.tenpais,
   };

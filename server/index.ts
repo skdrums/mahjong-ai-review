@@ -4,7 +4,7 @@ import { existsSync, readFileSync, statSync } from 'node:fs';
 import { extname, join, normalize, resolve } from 'node:path';
 import { MIAI_MODES } from '../src/core/miai';
 import { ENGINES, engineInfo, listJobs, startJob, type Engine } from './jobs';
-import { DATA_DIR, getGame, getReviews, getSettings, importNaga, listGames, saveReview, saveSettings } from './store';
+import { DATA_DIR, getGame, getReviews, getSettings, allStats, importGames, listGames, saveReview, saveSettings, savedItems } from './store';
 
 const PORT = Number(process.env.API_PORT || 5178);
 const DIST = resolve('dist');
@@ -36,10 +36,10 @@ async function api(req: IncomingMessage, res: ServerResponse, path: string) {
     const body = await readBody(req);
     const inputs: string[] = (Array.isArray(body.urls) ? body.urls : []).map(String).filter((s: string) => s.trim());
     if (!inputs.length) return send(res, 400, { error: 'URL がありません' });
-    const results = await importNaga(inputs);
+    const results = await importGames(inputs);
     // 取り込んだら続けて Epsilon で解析する(準備ができていて、設定が on の時)
     if (getSettings().autoEpsilon && engineInfo().epsilon.available) {
-      for (const r of results) if (r.ok && r.gameId) startJob(r.gameId, 'epsilon');
+      for (const r of results) if (r.ok && r.gameId && !r.existing) startJob(r.gameId, 'epsilon');
     }
     return send(res, 200, results);
   }
@@ -55,6 +55,8 @@ async function api(req: IncomingMessage, res: ServerResponse, path: string) {
   if (path === '/api/jobs' && method === 'GET') return send(res, 200, listJobs());
   if (path === '/api/engines' && method === 'GET') return send(res, 200, engineInfo());
   if (path === '/api/reviews' && method === 'GET') return send(res, 200, getReviews());
+  if (path === '/api/saved' && method === 'GET') return send(res, 200, savedItems());
+  if (path === '/api/stats' && method === 'GET') return send(res, 200, allStats());
   if (path === '/api/reviews' && method === 'PUT') {
     const body = await readBody(req);
     if (typeof body.key !== 'string' || !body.review) return send(res, 400, { error: 'key と review が必要です' });

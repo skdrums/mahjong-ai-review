@@ -27,6 +27,8 @@ export interface KyokuEnd {
   fan?: number;
   hu?: number;
   uradoraMarkers?: Tile[];
+  /** 役の [天鳳の役番号, 翻] の並び(1=立直、2=一発、21=ダブル立直、53=裏ドラ)。古い取り込みには無い */
+  yakus?: [number, number][];
   horaTehais?: Tile[];
   tenpais?: boolean[];
 }
@@ -130,10 +132,27 @@ export interface Review {
   checked: boolean;
   tags: string[];
   memo: string;
-  /** true = 分かっていなかった(認識のズレ)。再出題の対象にする */
+  /** true = 保存した(あとで見返す)。保存の一覧に出る */
   gap: boolean;
   updatedAt: string;
 }
 
 /** キー: `${gameId}|${decisionId}` */
 export type ReviewMap = Record<string, Review>;
+
+/** 保存した判断の一覧の 1 件(対局をまたいで並べる) */
+export interface SavedItem {
+  key: string;
+  gameId: string;
+  date: string;
+  /** 局の見出し用 */
+  bakaze: Kyoku['bakaze'];
+  kyoku: number;
+  honba: number;
+  jun: number;
+  seatName: string;
+  isSelf: boolean;
+  decision: Decision;
+  models: AiModel[];
+  review: Review;
+}
