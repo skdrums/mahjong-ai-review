@@ -5,8 +5,9 @@ import { TIERS, TIER_LABEL, buildQueue, reviewKey, selfSeatOf, type QueueItem } 
 import { CAUSE_TAGS, type AiModel, type Decision, type Game, type GameSummary, type Review, type ReviewMap } from '../core/types';
 import { BoardView } from './BoardView';
 import { Tile } from './Tile';
-import { api, type Settings } from './api';
-import { KIND_LABEL, VERDICT_LABEL, actionLabel, junOf, kyokuLabel, pct } from './labels';
+import { api, type Engine, type EngineInfo, type Job, type Settings } from './api';
+import { MIAI_MODES, MIAI_MODE_LABEL } from '../core/miai';
+import { KIND_LABEL, VERDICT_LABEL, actionLabel, junOf, kyokuLabel, pct, toneClass } from './labels';
 
 const EMPTY_REVIEW: Review = { checked: false, tags: [], memo: '', gap: false, updatedAt: '' };
 
@@ -43,9 +44,9 @@ function DecisionDetail({ d, models }: { d: Decision; models: AiModel[] }) {
         <thead>
           <tr>
             <th />
-            {shown.map((m, i) => (
+            {shown.map((m) => (
               <th key={m.id}>
-                <span className={`dot tone${(i % 3) + 1}`} />
+                <span className={`dot ${toneClass(m, models)}`} />
                 {m.label}
               </th>
             ))}
@@ -58,13 +59,13 @@ function DecisionDetail({ d, models }: { d: Decision; models: AiModel[] }) {
                 <ActionView d={d} action={a} />
                 {a === d.actual ? <span className="me">自分</span> : null}
               </td>
-              {shown.map((m, i) => {
+              {shown.map((m) => {
                 const ev = d.evals[m.id];
                 const v = ev.options.find((o) => o.action === a)?.value ?? 0;
                 return (
                   <td key={m.id}>
                     <span className="hbar">
-                      <span className={`fill tone${(i % 3) + 1}`} style={{ width: `${v * 100}%` }} />
+                      <span className={`fill ${toneClass(m, models)}`} style={{ width: `${v * 100}%` }} />
                     </span>
                     <span className={`num${ev.best === a ? ' best' : ''}`}>{pct(v)}</span>
                   </td>
@@ -80,7 +81,9 @@ function DecisionDetail({ d, models }: { d: Decision; models: AiModel[] }) {
 
 export function App() {
   const [games, setGames] = useState<GameSummary[]>([]);
-  const [settings, setSettings] = useState<Settings>({ selfName: 'skdrums', includeC: false });
+  const [settings, setSettings] = useState<Settings>({ selfName: 'skdrums', includeC: false, autoEpsilon: true, miaiModes: ['balanced'] });
+  const [engines, setEngines] = useState<EngineInfo | null>(null);
+  const [jobs, setJobs] = useState<Job[]>([]);
   const [reviews, setReviews] = useState<ReviewMap>({});
   const [game, setGame] = useState<Game | null>(null);
   const [pos, setPos] = useState<Pos>({ k: 0, e: -1 });
@@ -96,6 +99,8 @@ export function App() {
   useEffect(() => {
     (async () => {
       const [s, r, g] = await Promise.all([api.settings(), api.reviews(), api.games()]);
+      api.engines().then(setEngines).catch(() => {});
+      api.jobs().then(setJobs).catch(() => {});
       setSettings(s);
       setReviews(r);
       setGames(g);
@@ -201,6 +206,35 @@ export function App() {
     return () => window.removeEventListener('keydown', onKey);
   }, [step, stepKyoku, stepItem, checkAndNext]);
 
+  // 解析のジョブ。走っている間は 2 秒ごとに見て、終わったら開いている対局を読み直す
+  const active = jobs.some((j) => j.status === 'running' || j.status === 'queued');
+  useEffect(() => {
+    if (!active) return;
+    const timer = setInterval(async () => {
+      const next = await api.jobs().catch(() => null);
+      if (!next) return;
+      setJobs((prev) => {
+        const finished = next.filter((j) => j.status === 'done' && prev.some((p) => p.id === j.id && p.status !== 'done'));
+        if (finished.length) {
+          reloadGames();
+          if (game && finished.some((j) => j.gameId === game.id)) api.game(game.id).then(setGame).catch(() => {});
+        }
+        return next;
+      });
+    }, 2000);
+    return () => clearInterval(timer);
+  }, [active, game, reloadGames]);
+
+  async function analyze(engine: Engine) {
+    if (!game) return;
+    try {
+      const job = await api.analyze(game.id, engine);
+      setJobs((prev) => [...prev.filter((j) => j.id !== job.id), job]);
+    } catch (e) {
+      setMessage(String(e instanceof Error ? e.message : e));
+    }
+  }
+
   async function doImport() {
     const urls = importText.split(/\s+/).filter(Boolean);
     if (!urls.length) return;
@@ -212,6 +246,7 @@ export function App() {
       setMessage(ng.length ? ng.map((r) => `取り込めませんでした: ${r.error}`).join(' / ') : `${results.length}件を取り込みました`);
       if (!ng.length) setImportText('');
       await reloadGames();
+      api.jobs().then(setJobs).catch(() => {});
       const ok = results.find((r) => r.ok);
       if (ok?.gameId) await openGame(ok.gameId);
     } catch (e) {
@@ -275,6 +310,23 @@ export function App() {
             <input type="checkbox" checked={settings.includeC} onChange={(e) => changeSettings({ includeC: e.target.checked })} />
             1つのAIとだけ不一致(C)も出す
           </label>
+          <label className="check">
+            <input type="checkbox" checked={settings.autoEpsilon} onChange={(e) => changeSettings({ autoEpsilon: e.target.checked })} />
+            取り込んだら Epsilon でも解析する
+          </label>
+          <div className="field modes">
+            miai のモード
+            {MIAI_MODES.map((mode) => (
+              <label key={mode} className="check">
+                <input
+                  type="checkbox"
+                  checked={settings.miaiModes.includes(mode)}
+                  onChange={(e) => changeSettings({ miaiModes: e.target.checked ? [...settings.miaiModes, mode] : settings.miaiModes.filter((x) => x !== mode) })}
+                />
+                {MIAI_MODE_LABEL[mode]}
+              </label>
+            ))}
+          </div>
         </section>
         <section className="keys">
           <h2>キー操作</h2>
@@ -295,9 +347,9 @@ export function App() {
               <button type="button" onClick={() => step(1)}>▶</button>
               <button type="button" onClick={() => stepKyoku(1)}>次の局 ▶▶</button>
               <span className="legend">
-                {game.models.map((m, i) => (
+                {game.models.map((m) => (
                   <span key={m.id}>
-                    <span className={`dot tone${(i % 3) + 1}`} />
+                    <span className={`dot ${toneClass(m, game.models)}`} />
                     {m.label}
                   </span>
                 ))}
@@ -323,6 +375,25 @@ export function App() {
                 <input type="checkbox" checked={hideDone} onChange={(e) => setHideDone(e.target.checked)} />
                 済みを隠す
               </label>
+            </div>
+            <div className="engines">
+              {(['epsilon', 'miai'] as Engine[]).map((engine) => {
+                const job = jobs.find((j) => j.id === `${game.id}:${engine}`);
+                const has = game.models.some((m) => m.engine === engine);
+                const info = engines?.[engine];
+                const running = job && (job.status === 'running' || job.status === 'queued');
+                const label = engine === 'epsilon' ? 'Epsilon' : 'miai';
+                return (
+                  <div key={engine} className="engine">
+                    <button type="button" disabled={!!running || info?.available === false} onClick={() => analyze(engine)}>
+                      {running ? `${label} 解析中 ${job.status === 'queued' ? '(待ち)' : `${job.progress}%`}` : `${label}で${has ? '解析し直す' : '解析'}`}
+                    </button>
+                    {info?.available === false ? <small>準備がまだ({info.reason})</small> : null}
+                    {job?.status === 'failed' ? <small className="err">{job.error}</small> : null}
+                    {!running && has && job?.status !== 'failed' ? <small>済み</small> : null}
+                  </div>
+                );
+              })}
             </div>
             <div className="queueList">
               {TIERS.map((tier) => {

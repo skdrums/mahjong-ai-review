@@ -102,6 +102,8 @@ export interface Game {
   models: AiModel[];
   decisions: Decision[];
   sources: Record<string, string>; // engine → 取り込み元(NAGA はレポート ID)
+  /** 半荘戦なら true、東風戦なら false(分からなければ無し) */
+  hanchan?: boolean;
   importedAt: string;
 }
 

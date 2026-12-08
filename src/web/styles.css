@@ -60,12 +60,19 @@ textarea, input:not([type='checkbox']) {
 .toolbar { display: flex; align-items: center; gap: 6px; width: var(--board); flex-wrap: wrap; }
 .toolbar button { background: var(--card); border: 1px solid var(--line); border-radius: 6px; padding: 4px 10px; }
 .toolbar .where { min-width: 150px; text-align: center; font-weight: 600; font-variant-numeric: tabular-nums; }
-.toolbar .legend { margin-left: auto; display: flex; gap: 10px; color: var(--muted); }
+.toolbar .legend { margin-left: auto; display: flex; gap: 10px; color: var(--muted); flex-wrap: wrap; font-size: 12px; }
 .toolbar a { color: var(--teal); font-size: 12px; }
 .dot { display: inline-block; width: 9px; height: 9px; border-radius: 2px; margin-right: 4px; vertical-align: -1px; }
-.tone1 { background: var(--tone1); }
-.tone2 { background: var(--tone2); }
-.tone3 { background: var(--tone3); }
+.tone-n1 { background: var(--tone1); }
+.tone-n2 { background: var(--tone2); }
+.tone-n3 { background: var(--tone3); }
+.tone-e1 { background: #7d64a8; }
+.tone-e2 { background: #a995c9; }
+.tone-e3 { background: #d3c8e6; }
+.tone-m1 { background: #c79a45; }
+.tone-m2 { background: #dfc07f; }
+.tone-m3 { background: #efdfbb; }
+.tone-x1, .tone-x2, .tone-x3 { background: #9a9a92; }
 
 .board {
   position: relative; width: var(--board); height: var(--board); flex: none;
@@ -123,7 +130,7 @@ textarea, input:not([type='checkbox']) {
   display: flex; align-items: flex-end; justify-content: center; gap: 1px;
   background: rgba(0, 0, 0, 0.14); border-radius: 2px;
 }
-.gauge .bar { flex: 1; max-width: 9px; border-radius: 1px 1px 0 0; }
+.gauge .bar { flex: 1; max-width: 9px; min-width: 3px; border-radius: 1px 1px 0 0; }
 
 .center {
   --w: 20px;
@@ -205,3 +212,12 @@ textarea, input:not([type='checkbox']) {
 .review textarea { margin-top: 8px; }
 .reviewButtons { display: flex; gap: 8px; align-items: center; }
 .reviewButtons button:not(.primary) { background: transparent; border: 0; color: var(--muted); margin-top: 6px; text-decoration: underline; }
+
+.engines { display: flex; gap: 8px; padding: 0 12px 8px; border-bottom: 1px solid var(--line); }
+.engine { display: grid; gap: 2px; flex: 1; }
+.engine button { background: #fff; border: 1px solid var(--line); border-radius: 6px; padding: 4px 8px; font-size: 12px; }
+.engine button:disabled { opacity: 0.6; cursor: default; }
+.engine small { color: var(--muted); font-size: 10px; line-height: 1.3; }
+.engine small.err { color: #c0392b; }
+.modes { margin-top: 10px; }
+.modes .check { margin-top: 2px; color: var(--text); }
