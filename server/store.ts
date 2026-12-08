@@ -5,6 +5,7 @@ import { gunzipSync } from 'node:zlib';
 import { carryEngine } from '../src/core/joint';
 import { MIAI_MODES, type MiaiMode } from '../src/core/miai';
 import { gameFromNagaReport, nagaReportIdFromUrl, nagaReportUrl } from '../src/core/naga';
+import { gameFromTenhouLog, tenhouLogIdFromInput, tenhouLogUrl } from '../src/core/tenhou';
 import { buildQueue, queueProgress, selfSeatOf } from '../src/core/queue';
 import type { Game, GameSummary, Review, ReviewMap } from '../src/core/types';
 
@@ -115,20 +116,40 @@ export interface ImportResult {
   input: string;
   ok: boolean;
   gameId?: string;
+  /** もう取り込んであったので何もしなかった */
+  existing?: boolean;
   error?: string;
 }
 
-/** NAGA の解析レポート URL(または ID)を取り込む。同じ牌譜は上書き(反省の記録と他の AI の結果は残る) */
-export async function importNaga(inputs: string[]): Promise<ImportResult[]> {
+async function fetchTenhouLog(id: string): Promise<string> {
+  const res = await fetch(tenhouLogUrl(id));
+  if (!res.ok) throw new Error(`天鳳の牌譜を取得できませんでした(HTTP ${res.status})`);
+  return res.text();
+}
+
+/**
+ * 取り込み。1 件ごとに、天鳳の牌譜リンク(または牌譜 ID)か、NAGA の解析レポートの URL(または ID)かを見分ける。
+ *   - 天鳳: 手順だけの半荘を作る(AI の評価は無し)。もう取り込んである半荘は、そのまま残す
+ *   - NAGA: 同じ牌譜は上書きする(反省の記録と他の AI の結果は残る)
+ */
+export async function importGames(inputs: string[]): Promise<ImportResult[]> {
   const out: ImportResult[] = [];
   for (const input of inputs) {
     try {
+      const logId = tenhouLogIdFromInput(input);
+      if (logId) {
+        if (getGame(logId)) { out.push({ input, ok: true, gameId: logId, existing: true }); continue; }
+        saveGame(gameFromTenhouLog(await fetchTenhouLog(logId), logId));
+        out.push({ input, ok: true, gameId: logId });
+        continue;
+      }
       const reportId = nagaReportIdFromUrl(input);
-      if (!reportId) throw new Error('NAGA の解析レポートの URL ではありません');
+      if (!reportId) throw new Error('天鳳の牌譜リンクでも NAGA の解析レポートの URL でもありません');
       let game = gameFromNagaReport(await fetchNagaReport(reportId), reportId);
       // 取り込み直しでも、他の AI の解析結果は残す
       const old = getGame(game.id);
       if (old) for (const engine of new Set(old.models.map((m) => m.engine))) if (engine !== 'naga') game = carryEngine(game, old, engine);
+      if (old?.sources.tenhou) game.sources.tenhou = old.sources.tenhou;
       saveGame(game);
       out.push({ input, ok: true, gameId: game.id });
     } catch (e) {

@@ -21,6 +21,7 @@ export interface ImportResult {
   ok: boolean;
   gameId?: string;
   error?: string;
+  existing?: boolean;
 }
 
 async function call<T>(path: string, init?: RequestInit): Promise<T> {
@@ -33,7 +34,7 @@ async function call<T>(path: string, init?: RequestInit): Promise<T> {
 export const api = {
   games: () => call<GameSummary[]>('/api/games'),
   game: (id: string) => call<Game>(`/api/games/${encodeURIComponent(id)}`),
-  importNaga: (urls: string[]) => call<ImportResult[]>('/api/import', { method: 'POST', body: JSON.stringify({ urls }) }),
+  importGames: (urls: string[]) => call<ImportResult[]>('/api/import', { method: 'POST', body: JSON.stringify({ urls }) }),
   reviews: () => call<ReviewMap>('/api/reviews'),
   saveReview: (key: string, review: Review) => call<Review>('/api/reviews', { method: 'PUT', body: JSON.stringify({ key, review }) }),
   analyze: (id: string, engine: Engine) => call<Job>(`/api/games/${encodeURIComponent(id)}/analyze`, { method: 'POST', body: JSON.stringify({ engine }) }),

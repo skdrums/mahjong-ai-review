@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { nextStop } from '../core/board';
+import { buildDivergences, type DivergenceItem } from '../core/divergence';
 import { nagaViewerUrl } from '../core/naga';
+import { tenhouViewerUrl } from '../core/tenhou';
 import { TIERS, TIER_LABEL, buildQueue, reviewKey, selfSeatOf, type QueueItem } from '../core/queue';
 import { CAUSE_TAGS, type AiModel, type Decision, type Game, type GameSummary, type Review, type ReviewMap } from '../core/types';
 import { BoardView } from './BoardView';
@@ -90,6 +92,8 @@ export function App() {
   const [viewpoint, setViewpoint] = useState(0);
   const [selected, setSelected] = useState<string | null>(null); // 選んでいる反省項目(判断 ID)
   const [hideDone, setHideDone] = useState(false);
+  const [tab, setTab] = useState<'queue' | 'diverge'>('queue');
+  const [divergeAll, setDivergeAll] = useState(false); // AI 同士の違いに他家の判断も含める
   const [importText, setImportText] = useState('');
   const [message, setMessage] = useState('');
   const [busy, setBusy] = useState(false);
@@ -115,9 +119,12 @@ export function App() {
   const queue = useMemo(() => (game ? buildQueue(game, { seat: selfSeat, includeC: settings.includeC }) : []), [game, selfSeat, settings.includeC]);
   const isDone = useCallback((it: QueueItem) => !!(game && reviews[reviewKey(game.id, it.decision.id)]?.checked), [game, reviews]);
   const visible = useMemo(() => queue.filter((it) => !hideDone || !isDone(it) || it.decision.id === selected), [queue, hideDone, isDone, selected]);
-  const current = queue.find((it) => it.decision.id === selected) ?? null;
+  const current = (tab === 'queue' && queue.find((it) => it.decision.id === selected)) || null;
+  const diverge = useMemo(() => (game ? buildDivergences(game, { seat: divergeAll ? undefined : selfSeat }) : []), [game, divergeAll, selfSeat]);
+  /** N / P で動く並び(開いているタブのもの) */
+  const list: { decision: Decision }[] = tab === 'queue' ? visible : diverge;
 
-  const goToItem = useCallback((it: QueueItem) => {
+  const goToItem = useCallback((it: { decision: Decision }) => {
     setSelected(it.decision.id);
     setPos({ k: it.decision.kyoku, e: it.decision.event });
     setViewpoint(it.decision.seat);
@@ -160,12 +167,12 @@ export function App() {
   );
   const stepItem = useCallback(
     (dir: 1 | -1) => {
-      if (!visible.length) return;
-      const i = visible.findIndex((it) => it.decision.id === selected);
-      const next = visible[Math.max(0, Math.min(visible.length - 1, i < 0 ? 0 : i + dir))];
+      if (!list.length) return;
+      const i = list.findIndex((it) => it.decision.id === selected);
+      const next = list[Math.max(0, Math.min(list.length - 1, i < 0 ? 0 : i + dir))];
       if (next) goToItem(next);
     },
-    [visible, selected, goToItem],
+    [list, selected, goToItem],
   );
 
   const saveReview = useCallback(
@@ -241,7 +248,7 @@ export function App() {
     setBusy(true);
     setMessage('');
     try {
-      const results = await api.importNaga(urls);
+      const results = await api.importGames(urls);
       const ng = results.filter((r) => !r.ok);
       setMessage(ng.length ? ng.map((r) => `取り込めませんでした: ${r.error}`).join(' / ') : `${results.length}件を取り込みました`);
       if (!ng.length) setImportText('');
@@ -289,12 +296,12 @@ export function App() {
                 </button>
               </li>
             ))}
-            {!games.length ? <li className="empty">まだ対局がありません。下に NAGA の解析レポートの URL を貼ってください。</li> : null}
+            {!games.length ? <li className="empty">まだ対局がありません。下に天鳳の牌譜リンクか NAGA の解析レポートの URL を貼ってください。</li> : null}
           </ul>
         </section>
         <section>
           <h2>取り込み</h2>
-          <textarea value={importText} onChange={(e) => setImportText(e.target.value)} placeholder="NAGA の解析レポートの URL(改行で複数)" rows={3} />
+          <textarea value={importText} onChange={(e) => setImportText(e.target.value)} placeholder="天鳳の牌譜リンク、または NAGA の解析レポートの URL(改行で複数)" rows={3} />
           <button type="button" className="primary" onClick={doImport} disabled={busy || !importText.trim()}>
             {busy ? '取り込み中…' : '取り込む'}
           </button>
@@ -357,6 +364,7 @@ export function App() {
               {game.sources.naga ? (
                 <a href={nagaViewerUrl(game.sources.naga)} target="_blank" rel="noreferrer">NAGAで開く</a>
               ) : null}
+              <a href={tenhouViewerUrl(game.id, selfSeat)} target="_blank" rel="noreferrer">天鳳で開く</a>
             </div>
             <BoardView game={game} kyokuIndex={pos.k} eventIndex={pos.e} viewpoint={viewpoint} dahai={dahaiHere} models={game.models} onViewpoint={setViewpoint} />
             <div className="details">
@@ -369,12 +377,25 @@ export function App() {
 
           <aside className="queue">
             <div className="queueHead">
-              <h2>反省キュー</h2>
-              <span className="prog">{doneCount}/{queue.length}</span>
-              <label className="check">
-                <input type="checkbox" checked={hideDone} onChange={(e) => setHideDone(e.target.checked)} />
-                済みを隠す
-              </label>
+              <div className="tabs">
+                <button type="button" className={tab === 'queue' ? 'on' : ''} onClick={() => setTab('queue')}>
+                  反省キュー <span className="prog">{doneCount}/{queue.length}</span>
+                </button>
+                <button type="button" className={tab === 'diverge' ? 'on' : ''} onClick={() => setTab('diverge')}>
+                  AI同士の違い <span className="prog">{diverge.length}</span>
+                </button>
+              </div>
+              {tab === 'queue' ? (
+                <label className="check">
+                  <input type="checkbox" checked={hideDone} onChange={(e) => setHideDone(e.target.checked)} />
+                  済みを隠す
+                </label>
+              ) : (
+                <label className="check">
+                  <input type="checkbox" checked={divergeAll} onChange={(e) => setDivergeAll(e.target.checked)} />
+                  他家の局面も
+                </label>
+              )}
             </div>
             <div className="engines">
               {(['epsilon', 'miai'] as Engine[]).map((engine) => {
@@ -395,6 +416,44 @@ export function App() {
                 );
               })}
             </div>
+            {tab === 'diverge' ? (
+              <div className="queueList">
+                <p className="hint">AI が別々の手を、互いに相手の手を低く見ながら推している判断です(自分の手は関係なし)。割れ具合の大きい順。</p>
+                <ul>
+                  {diverge.map((it: DivergenceItem) => {
+                    const d = it.decision;
+                    const k = game.kyokus[d.kyoku];
+                    return (
+                      <li key={d.id}>
+                        <button type="button" className={`item diverge${selected === d.id ? ' on' : ''}`} onClick={() => goToItem(it)}>
+                          <span className="whereK">
+                            {kyokuLabel(k)}
+                            <small>{junOf(k, d)}巡目 ・ {KIND_LABEL[d.kind]}{d.seat !== selfSeat ? ` ・ ${game.names[d.seat]}` : ''}</small>
+                          </span>
+                          <span className="picks">
+                            {it.picks.map((p) => (
+                              <span key={p.action} className="pick">
+                                <span className="dots">
+                                  {p.models.map((id) => {
+                                    const m = game.models.find((x) => x.id === id);
+                                    return m ? <span key={id} className={`dot ${toneClass(m, game.models)}`} title={m.label} /> : null;
+                                  })}
+                                </span>
+                                <ActionView d={d} action={p.action} />
+                              </span>
+                            ))}
+                          </span>
+                          <span className="loss">{pct(it.score)}</span>
+                        </button>
+                      </li>
+                    );
+                  })}
+                </ul>
+                {!diverge.length ? (
+                  <p className="hint">{game.models.length < 2 ? 'AI が 2 つ以上入ると出ます。' : `極端に割れた判断はありません${divergeAll ? '' : '(「他家の局面も」で 4 人ぶんを見られます)'}。`}</p>
+                ) : null}
+              </div>
+            ) : (
             <div className="queueList">
               {TIERS.map((tier) => {
                 const items = visible.filter((it) => it.tier === tier);
@@ -435,8 +494,9 @@ export function App() {
                   </div>
                 );
               })}
-              {!queue.length ? <p className="hint">AI と食い違った判断はありません。</p> : null}
+              {!queue.length ? <p className="hint">{game.models.length ? 'AI と食い違った判断はありません。' : 'AI の解析がまだありません。上のボタンで解析すると、ここに反省キューが出ます。'}</p> : null}
             </div>
+            )}
 
             {current ? (
               <div className="review">
@@ -478,7 +538,7 @@ export function App() {
         </>
       ) : (
         <main className="main emptyMain">
-          <p>左の「取り込み」に NAGA の解析レポートの URL を貼ると、反省キューと牌譜が開きます。</p>
+          <p>左の「取り込み」に天鳳の牌譜リンクか NAGA の解析レポートの URL を貼ると、牌譜と反省キューが開きます。</p>
         </main>
       )}
     </div>
