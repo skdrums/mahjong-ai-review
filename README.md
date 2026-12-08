@@ -33,7 +33,7 @@ npm run build && npm start     # http://127.0.0.1:5178
 | AI | 何をするか | 範囲 | 時間の目安 |
 |---|---|---|---|
 | NAGA | 解析レポートの JSON を読む(解析の依頼は NAGA の画面で) | 全席 | すぐ |
-| Epsilon-Prism | 手元でレビュアーを起動して解析する | 全席 | 未計測 |
+| Epsilon-Prism | 手元でレビュアーを起動して解析する | 全席 | 1 半荘で数秒(Apple Silicon・CPU) |
 | miai | 評価用 API に自分の席の視点で手順を送り、判断の局面ごとに聞く | 自分の席だけ | 1 半荘・1 モードで約 5 分(約 130 回、2 秒に 1 回まで) |
 
 ### Epsilon-Prism
@@ -42,7 +42,7 @@ npm run build && npm start     # http://127.0.0.1:5178
 bash scripts/setup-epsilon.sh   # 初回だけ。engines/epsilon/ に JDK 21・ソース・重みを置いてビルドする
 ```
 
-- **Apple Silicon の Mac では、まだ解析が通らない。** 牌譜の読み込みまでは通るが、推論で入力を転送する所(Epsilon が使う DJL 派生版のピン留めメモリ → Metal)で Java ごと落ちる(2026-12-08 に確認。`engines/epsilon/hs_err_pid*.log`)。Epsilon 側の問題で、ここでは直せていない。配布物の対象は Windows x64
+- Mac では Epsilon をそのままビルドすると、推論の入力を転送する所で Java ごと落ちる(ページ固定のバッファからのコピーが Metal を通るため)。`scripts/epsilon-mac.patch`(Mac の時だけ別の経路で渡す 14 行の変更)を `setup-epsilon.sh` が当ててからビルドする。Apple Silicon で 1 半荘の解析が通ることを確認済み(2026-12-09)
 - Epsilon は切り上げ満貫なしで牌譜を検算するので、切り上げ満貫ありの卓(NAGA 対戦のロビーなど)の牌譜は、4 翻 30 符・3 翻 60 符の和了を標準の点数に直して渡している(`src/core/kiriage.ts`。手順は同じで、持ち点が数百点ずれる)
 - ビルドに GitHub のトークン(read:packages)が要る。作者の DJL 派生版が GitHub Packages にあり、公開パッケージでも読み取りに認証が必要なため。スクリプトは `GITHUB_TOKEN`(無ければ `gh auth token`)を環境変数で Maven に渡すだけで、ファイルには書かない
 - うちのサーバーが必要な時に `java -jar … serve`(127.0.0.1:5188)を起動し、牌譜を mjai 形式で渡して結果の文書を受け取る。ログは `engines/epsilon/server.log`
