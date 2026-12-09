@@ -121,7 +121,7 @@ export function savedItems(): SavedItem[] {
     out.push({
       key, gameId, date: game.date, bakaze: k.bakaze, kyoku: k.kyoku, honba: k.honba, jun: junOf(k, decision),
       seatName: game.names[decision.seat], isSelf: decision.seat === selfSeatOf(game.names, settings.selfName),
-      decision, models: game.models, review,
+      decision, models: game.models, review, names: game.names, kyokuData: k,
     });
   }
   return out.sort((a, b) => (a.review.updatedAt < b.review.updatedAt ? 1 : -1));
