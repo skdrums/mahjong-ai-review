@@ -18,14 +18,27 @@ import { KIND_LABEL, VERDICT_LABEL, actionLabel, junOf, kyokuLabel, pct, toneCla
 /** 入力欄にフォーカスがあるか(文字を打っている間は、盤面のキー操作を効かせない) */
 function isTyping(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) return false;
-  return target.isContentEditable || target.tagName === 'TEXTAREA' || target.tagName === 'INPUT' || target.tagName === 'SELECT';
+  if (target.isContentEditable || target.tagName === 'TEXTAREA') return true;
+  // チェックボックスやボタン型の input は文字を打つ欄ではない(押した後もキー操作を効かせる)
+  if (target instanceof HTMLInputElement) return !['checkbox', 'radio', 'button', 'submit', 'range'].includes(target.type);
+  return false;
+}
+
+/** 盤面のキーとして扱うキー */
+const VIEWER_KEYS = new Set(['ArrowRight', 'ArrowLeft', ' ', 'w', 's', 'a', 'd', 'Backspace', 'Delete', 'Enter', 'c']);
+
+// 最後にフォーカスを動かしたのが Tab か(マウスで押した後に残っているだけのフォーカスと見分ける)。
+// :focus-visible は、マウスで押したボタンでもキーを押した瞬間に当たるようになるので、ここでは使えない
+let focusedByTab = false;
+if (typeof window !== 'undefined') {
+  window.addEventListener('pointerdown', () => { focusedByTab = false; }, true);
+  window.addEventListener('keydown', (ev) => { if (ev.key === 'Tab') focusedByTab = true; }, true);
 }
 
 /** キーボード(Tab)でフォーカスを当てたボタン・リンクか。マウスで押した後に残っているだけのものは含めない */
 function isKeyboardFocusedControl(target: EventTarget | null): boolean {
-  if (!(target instanceof HTMLElement)) return false;
-  const control = target.closest("button, a[href], summary, [role='button']");
-  return control?.matches(':focus-visible') ?? false;
+  if (!focusedByTab || !(target instanceof HTMLElement)) return false;
+  return !!target.closest("button, a[href], summary, [role='button'], input, select");
 }
 
 const EMPTY_REVIEW: Review = { checked: false, tags: [], memo: '', gap: false, updatedAt: '' };
@@ -114,6 +127,7 @@ export function App() {
   const [playing, setPlaying] = useState(false); // Space で再生中
   const [selected, setSelected] = useState<string | null>(null); // 選んでいる反省項目(判断 ID)
   const [hideDone, setHideDone] = useState(false);
+  const [chrono, setChrono] = useStored('queueChrono', false); // 反省キューを時系列順に並べる
   const [view, setView] = useState<'review' | 'saved' | 'stats' | 'play'>('review');
   // 対戦から振り返りを開いている間は、その対戦の ID(戻るボタンを出す)
   const [playBack, setPlayBack] = useState<string | null>(null);
@@ -149,7 +163,12 @@ export function App() {
   const fullQueue = useMemo(() => (game ? buildQueue(game, { seat: selfSeat, includeC: settings.includeC }) : []), [game, selfSeat, settings.includeC]);
   const queue = useMemo(() => (onlyKyoku == null ? fullQueue : fullQueue.filter((it) => it.decision.kyoku === onlyKyoku)), [fullQueue, onlyKyoku]);
   const isDone = useCallback((it: QueueItem) => !!(game && reviews[reviewKey(game.id, it.decision.id)]?.checked), [game, reviews]);
-  const visible = useMemo(() => queue.filter((it) => !hideDone || !isDone(it) || it.decision.id === selected), [queue, hideDone, isDone, selected]);
+  // 並び: 優先度順(段ごと)か、時系列順(局 → 手順)
+  const ordered = useMemo(
+    () => (chrono ? [...queue].sort((a, b) => a.decision.kyoku - b.decision.kyoku || a.decision.event - b.decision.event) : queue),
+    [queue, chrono],
+  );
+  const visible = useMemo(() => ordered.filter((it) => !hideDone || !isDone(it) || it.decision.id === selected), [ordered, hideDone, isDone, selected]);
   // 記録(タグ・メモ・保存)を付ける相手。キューに無い判断(AI 同士の違い、保存から開いたもの)でも付けられる
   const current = useMemo(() => {
     const decision = game?.decisions.find((d) => d.id === selected);
@@ -250,17 +269,28 @@ export function App() {
 
   const checkAndNext = useCallback(async () => {
     if (!current) return;
-    const i = queue.findIndex((it) => it.decision.id === current.decision.id);
-    const next = queue.slice(i + 1).find((it) => !isDone(it));
+    const i = ordered.findIndex((it) => it.decision.id === current.decision.id);
+    const next = ordered.slice(i + 1).find((it) => !isDone(it));
     await saveReview({ checked: true });
     if (next) goToItem(next);
-  }, [current, queue, isDone, saveReview, goToItem]);
+  }, [current, ordered, isDone, saveReview, goToItem]);
 
   useEffect(() => {
     // 牌譜ビューアのキーは PAIFUL と同じ割り当て(ramu の GameBoard)。A / D だけは、打牌時間が無いので長考の代わりに反省項目へ飛ぶ
     const onKey = (ev: KeyboardEvent) => {
       if (view !== 'review' || !game) return;
-      if (isTyping(ev.target) || ev.metaKey || ev.ctrlKey || ev.altKey) return;
+      if (isTyping(ev.target)) {
+        // メモを書いている途中: Esc で欄を抜ければ、キー操作に戻れる
+        if (ev.key === 'Escape') (ev.target as HTMLElement).blur();
+        return;
+      }
+      if (ev.metaKey || ev.ctrlKey || ev.altKey || !VIEWER_KEYS.has(ev.key)) return;
+      // Tab で選んだボタンやリンクの上では、Enter / Space はそのボタンを押す操作のまま
+      if ((ev.key === 'Enter' || ev.key === ' ') && isKeyboardFocusedControl(ev.target)) return;
+      // マウスで押したボタン・チェック・選択欄にフォーカスが残っていても盤面を動かす。
+      // 残したままだと Space でもう一度押されたり、矢印で選択欄が動いたりするので外す
+      const focused = document.activeElement;
+      if (focused instanceof HTMLElement && focused !== document.body) focused.blur();
       switch (ev.key) {
         case 'ArrowRight': ev.preventDefault(); ev.shiftKey ? stepJun(1) : step(1); break;
         case 'ArrowLeft': ev.preventDefault(); ev.shiftKey ? stepJun(-1) : step(-1); break;
@@ -274,8 +304,6 @@ export function App() {
         // 局の移動。Mac の delete は Backspace として届く
         case 'Backspace': case 'Delete': ev.preventDefault(); stepKyoku(-1); break;
         case 'Enter':
-          // Tab で選んだボタンやリンクの上では、Enter はそのボタンを押す操作のまま
-          if (isKeyboardFocusedControl(ev.target)) break;
           ev.preventDefault();
           stepKyoku(1);
           break;
@@ -328,13 +356,17 @@ export function App() {
     setTab('queue');
     setSelected(null);
     setPos({ k: kyokuIndex, e: -1 });
+    openFirst.current = true;
   }
 
-  // 対戦の振り返り: その局の反省項目が出てきたら(解析は後から届く)、最初の 1 件を開く
+  // 対戦の振り返り: その局の反省項目が出てきたら(解析は後から届く)、最初の 1 件を開く。開くのは 1 回だけ
+  // (その後は盤面を動かすと選択が外れることがあるので、そのたびに引き戻さない)
+  const openFirst = useRef(false);
   useEffect(() => {
-    if (view !== 'review' || !playBack || onlyKyoku == null || selected || !queue.length) return;
-    goToItem(queue[0]);
-  }, [view, playBack, onlyKyoku, selected, queue, goToItem]);
+    if (!openFirst.current || view !== 'review' || !playBack || onlyKyoku == null || !visible.length) return;
+    openFirst.current = false;
+    goToItem(visible[0]);
+  }, [view, playBack, onlyKyoku, visible, goToItem]);
 
   async function analyze(engine: Engine) {
     if (!game) return;
@@ -379,6 +411,20 @@ export function App() {
     [game, pos, viewpoint],
   );
   const dahaiHere = here.find((d) => d.kind === 'dahai') ?? null;
+
+  // 盤面に合わせて選択を動かす: 今の局面に手前の席の判断があればそれを選ぶ(一覧にあるものを優先)。無ければ選択を外す。
+  // これで、1 手ずつ見ていて反省項目の局面に来ると一覧のその項目が光り、記録(保存・タグ・メモ)もその局面に付く
+  const listIds = useMemo(() => new Set(list.map((it) => it.decision.id)), [list]);
+  useEffect(() => {
+    if (!game) return;
+    if (selected && here.some((d) => d.id === selected)) return;
+    const next = here.find((d) => listIds.has(d.id)) ?? dahaiHere ?? here[0] ?? null;
+    setSelected(next ? next.id : null);
+  }, [game, here, dahaiHere, listIds, selected]);
+  // 選ばれた項目が一覧の見える所に来るようにする
+  useEffect(() => {
+    if (selected) document.querySelector('.queueList .item.on')?.scrollIntoView({ block: 'nearest' });
+  }, [selected, tab, chrono]);
   const review = game && current ? reviews[reviewKey(game.id, current.decision.id)] ?? EMPTY_REVIEW : EMPTY_REVIEW;
   const doneCount = queue.filter(isDone).length;
 
@@ -514,10 +560,16 @@ export function App() {
                 </button>
               </div>
               {tab === 'queue' ? (
-                <label className="check">
-                  <input type="checkbox" checked={hideDone} onChange={(e) => setHideDone(e.target.checked)} />
-                  済みを隠す
-                </label>
+                <span className="queueOpts">
+                  <label className="check">
+                    <input type="checkbox" checked={chrono} onChange={(e) => setChrono(e.target.checked)} />
+                    時系列順
+                  </label>
+                  <label className="check">
+                    <input type="checkbox" checked={hideDone} onChange={(e) => setHideDone(e.target.checked)} />
+                    済みを隠す
+                  </label>
+                </span>
               ) : (
                 <label className="check">
                   <input type="checkbox" checked={divergeAll} onChange={(e) => setDivergeAll(e.target.checked)} />
@@ -584,16 +636,18 @@ export function App() {
               </div>
             ) : (
             <div className="queueList">
-              {TIERS.map((tier) => {
-                const items = visible.filter((it) => it.tier === tier);
+              {(chrono ? [null] : TIERS).map((tier) => {
+                const items = tier ? visible.filter((it) => it.tier === tier) : visible;
                 if (!items.length) return null;
                 return (
-                  <div key={tier}>
-                    <h3>
-                      <span className={`tier tier${tier}`}>{tier}</span>
-                      {TIER_LABEL[tier]}
-                      <span className="count">{items.length}</span>
-                    </h3>
+                  <div key={tier ?? 'all'}>
+                    {tier ? (
+                      <h3>
+                        <span className={`tier tier${tier}`}>{tier}</span>
+                        {TIER_LABEL[tier]}
+                        <span className="count">{items.length}</span>
+                      </h3>
+                    ) : null}
                     <ul>
                       {items.map((it) => {
                         const d = it.decision;
@@ -604,7 +658,7 @@ export function App() {
                             <button type="button" className={`item${selected === d.id ? ' on' : ''}${isDone(it) ? ' done' : ''}`} onClick={() => goToItem(it)}>
                               <span className="whereK">
                                 {kyokuLabel(k)}
-                                <small>{junOf(k, d)}巡目 ・ {KIND_LABEL[d.kind]}</small>
+                                <small>{tier ? null : <span className={`tier tier${it.tier} small`}>{it.tier}</span>}{junOf(k, d)}巡目 ・ {KIND_LABEL[d.kind]}</small>
                               </span>
                               <span className="vs">
                                 <ActionView d={d} action={d.actual} />
@@ -664,7 +718,9 @@ export function App() {
                   ) : null}
                 </div>
               </div>
-            ) : null}
+            ) : (
+              <p className="hint reviewNone">この局面に手前の席の判断はありません。判断のある局面(自分の手番や鳴ける場面)に来ると、ここで保存・タグ・メモを付けられます。</p>
+            )}
           </aside>
         </>
       ) : (
