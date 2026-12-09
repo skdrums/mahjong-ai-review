@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { boardAt } from '../src/core/board';
 import { gameToMjai } from '../src/core/mjai';
+import { epsilonSegments } from '../src/core/epsilonSegments';
 import { choiceFromJoint, simpleChoice, wildChoice } from '../src/core/play/bot';
 import { Match, finalScores, nextTable, placement, recordForDecision, recordForReview } from '../src/core/play/match';
 import { fromMj, parseMeld, toMj } from '../src/core/play/mj';
@@ -190,4 +191,31 @@ describe('山の種', () => {
     hand[0] = hand[0] === 'E' ? 'S' : 'E';
     expect(verifyWalls(tampered)[0].ok).toBe(false);
   }, 60000);
+});
+
+describe('Epsilon に渡す牌譜の区切り(トビなしの卓など)', () => {
+  const kyokuCount = (rec: Record<string, unknown>[]) => rec.filter((e) => e.type === 'start_kyoku').length;
+  it('ふつうに終わった半荘は 1 本のまま(足す局なし)', () => {
+    for (const seed of [2, 4, 5]) {
+      const game = selfPlay(seed, false).toGame('x', 'd');
+      const segs = epsilonSegments(game);
+      expect(segs.map((s) => [s.from, s.count])).toEqual([[0, game.kyokus.length]]);
+      expect(kyokuCount(segs[0].record)).toBe(game.kyokus.length);
+    }
+  }, 60000);
+  it('途中までの半荘は、終局するまで局を足す', () => {
+    const game = selfPlay(4, false).toGame('x', 'd'); // 11 局の半荘
+    const segs = epsilonSegments({ ...game, kyokus: game.kyokus.slice(0, 2) });
+    expect(segs.map((s) => [s.from, s.count])).toEqual([[0, 2]]);
+    expect(kyokuCount(segs[0].record)).toBeGreaterThan(2);
+  });
+  it('0 点未満のまま続く半荘は、その後を 1 局ずつに区切る', () => {
+    const game = selfPlay(4, false).toGame('x', 'd');
+    // 席 3 から席 0 へ 40000 点移した形にする(席 3 はずっとマイナス)
+    const shift = (s: number[]) => [s[0] + 40000, s[1], s[2], s[3] - 40000];
+    const kyokus = game.kyokus.map((k) => ({ ...k, scores: shift(k.scores), ends: k.ends.map((e) => ({ ...e, scores: shift(e.scores) })) }));
+    const segs = epsilonSegments({ ...game, kyokus });
+    expect(segs.map((s) => [s.from, s.count])).toEqual(kyokus.map((_, i) => [i, 1]));
+    for (const s of segs) expect(kyokuCount(s.record)).toBe(1);
+  });
 });

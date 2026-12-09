@@ -7,12 +7,15 @@ import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { epsilonModelLabel, jointFromEpsilonResult } from '../src/core/epsilon';
 import { mergeEngine, partialsFromJoint, type JointDecision } from '../src/core/joint';
+import { epsilonSegments } from '../src/core/epsilonSegments';
 import { withoutKiriage } from '../src/core/kiriage';
 import { gameToMjai, mjaiLines } from '../src/core/mjai';
 import type { Game } from '../src/core/types';
 
 const DIR = resolve(process.env.EPSILON_DIR || 'engines/epsilon');
 const PORT = Number(process.env.EPSILON_PORT || 5188);
+// レビュアーの作業用フォルダー。1 つのフォルダーは同時に 1 つのレビュアーしか使えない(確認用に別のものを立てる時は変える)
+const DATA = resolve(process.env.EPSILON_DATA_DIR || join(DIR, 'data'));
 const BASE = `http://127.0.0.1:${PORT}`;
 const JAR = join(DIR, 'src/epsilon-reviewer/backend/target/epsilon-reviewer-1.0-SNAPSHOT-all.jar');
 const MODEL_ID = 'epsilon-prism';
@@ -83,7 +86,7 @@ async function ensureServer(): Promise<void> {
   }, null, 2));
   mkdirSync(join(DIR, 'data'), { recursive: true });
   const log = openSync(join(DIR, 'server.log'), 'a');
-  child = spawn(javaPath()!, ['-jar', JAR, 'serve', '--host', '127.0.0.1', '--port', String(PORT), '--models', modelsFile, '--data-dir', join(DIR, 'data')], {
+  child = spawn(javaPath()!, ['-jar', JAR, 'serve', '--host', '127.0.0.1', '--port', String(PORT), '--models', modelsFile, '--data-dir', DATA], {
     cwd: DIR, stdio: ['ignore', log, log], env: { ...process.env, ...nativeLibEnv() },
   });
   child.on('exit', () => { child = null; });
@@ -221,7 +224,43 @@ export async function analyzeRecordWithEpsilon(game: Game, lines: string, count:
 async function analyzeOnce(game: Game, onProgress: (percent: number) => void): Promise<Game> {
   const model = await availableModel();
   // Epsilon は切り上げ満貫なしで検算するので、切り上げ満貫の和了は標準の点数に直して渡す(手順は同じ)
-  const { doc, resultId } = await analyzeRecord(mjaiLines(gameToMjai(withoutKiriage(game).game)), model, onProgress, 1000);
-  const partials = partialsFromJoint(game, jointFromEpsilonResult(doc));
+  const fixed = withoutKiriage(game).game;
+  let doc: any;
+  let resultId = '';
+  let joints: JointDecision[] = [];
+  try {
+    ({ doc, resultId } = await analyzeRecord(mjaiLines(gameToMjai(fixed)), model, onProgress, 1000));
+    joints = jointFromEpsilonResult(doc);
+  } catch (e) {
+    // 検算で断られた時(トビなしの卓で 0 点未満の後も続く半荘など): Epsilon が終局と見なす所で区切って解析する
+    if (!(e instanceof Error) || !/Record replay failed/.test(e.message)) throw e;
+    try {
+      ({ doc, resultId, joints } = await analyzeSegments(fixed, model, onProgress, undefined));
+    } catch (e2) {
+      // 最後の局が流局で、親の連荘かどうかを読み取れなかった場合は、逆の仮定でもう一度
+      if (!(e2 instanceof Error) || !/Record replay failed/.test(e2.message)) throw e2;
+      try {
+        ({ doc, resultId, joints } = await analyzeSegments(fixed, model, onProgress, false));
+      } catch {
+        throw e; // 区切っても通らない: 元の理由を出す
+      }
+    }
+  }
+  const partials = partialsFromJoint(game, joints);
   return mergeEngine(game, 'epsilon', [{ model: { id: `epsilon:${model.revision}`, label: epsilonModelLabel(doc) }, partials }], resultId);
+}
+
+/** 区切りごとに解析して、判断を半荘の局の番号に直してつなぐ。途中の結果は Epsilon 側から消す(最後の 1 つだけ残す) */
+async function analyzeSegments(game: Game, model: any, onProgress: (percent: number) => void, lastRenchan: boolean | undefined): Promise<{ doc: any; resultId: string; joints: JointDecision[] }> {
+  const segments = epsilonSegments(game, lastRenchan);
+  const joints: JointDecision[] = [];
+  let doc: any;
+  let resultId = '';
+  for (let i = 0; i < segments.length; i++) {
+    const seg = segments[i];
+    if (resultId) call('DELETE', `/api/results/${encodeURIComponent(resultId)}`).catch(() => {});
+    ({ doc, resultId } = await analyzeRecord(mjaiLines(seg.record), model, (p) => onProgress((i * 100 + p) / segments.length), 300));
+    for (const j of jointFromEpsilonResult(doc)) if (j.kyoku < seg.count) joints.push({ ...j, kyoku: j.kyoku + seg.from });
+  }
+  return { doc, resultId, joints };
 }
