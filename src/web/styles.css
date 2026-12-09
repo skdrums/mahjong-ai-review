@@ -363,3 +363,9 @@ table.scores .num2 { text-align: right; white-space: nowrap; }
 .soundBtn { margin-top: 8px; width: 100%; border: 1px solid var(--line); border-radius: 6px; padding: 6px 10px; background: #fff; color: var(--muted); text-align: left; }
 .soundBtn.on { border-color: var(--teal); background: #eaf4f2; color: var(--text); }
 .check.inline { margin-top: 0; white-space: nowrap; }
+.queueOpts { margin-left: auto; display: flex; gap: 10px; }
+.queueHead .queueOpts .check { margin: 0; white-space: nowrap; }
+.tier.small { width: 14px; height: 14px; font-size: 9px; margin-right: 4px; vertical-align: -2px; }
+.reviewNone { padding: 8px 12px 12px; margin: 0; border-top: 1px solid var(--line); }
+.queueHead { flex-wrap: wrap; }
+.tabs button { white-space: nowrap; }
