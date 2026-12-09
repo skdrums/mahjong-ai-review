@@ -7,6 +7,7 @@ import { TIERS, TIER_LABEL, buildQueue, reviewKey, selfSeatOf, type QueueItem } 
 import { CAUSE_TAGS, type AiModel, type Decision, type Game, type GameSummary, type Review, type ReviewMap } from '../core/types';
 import { BoardView } from './BoardView';
 import { PlayView } from './PlayView';
+import { useStored } from './useStored';
 import { SavedView } from './SavedView';
 import { StatsView } from './StatsView';
 import { Tile } from './Tile';
@@ -99,6 +100,10 @@ export function App() {
   // 対戦から振り返りを開いている間は、その対戦の ID(戻るボタンを出す)
   const [playBack, setPlayBack] = useState<string | null>(null);
   const [playResume, setPlayResume] = useState(false);
+  // 対戦から開いた時は、反省キューを今打った局だけに絞る(null = 全部の局)
+  const [onlyKyoku, setOnlyKyoku] = useState<number | null>(null);
+  const [playKyoku, setPlayKyoku] = useState(0);
+  const [markTsumogiri, setMarkTsumogiri] = useStored('markTsumogiri', true);
   const [tab, setTab] = useState<'queue' | 'diverge'>('queue');
   const [divergeAll, setDivergeAll] = useState(false); // AI 同士の違いに他家の判断も含める
   const [importText, setImportText] = useState('');
@@ -123,7 +128,8 @@ export function App() {
   }, []);
 
   const selfSeat = game ? selfSeatOf(game.names, settings.selfName) : 0;
-  const queue = useMemo(() => (game ? buildQueue(game, { seat: selfSeat, includeC: settings.includeC }) : []), [game, selfSeat, settings.includeC]);
+  const fullQueue = useMemo(() => (game ? buildQueue(game, { seat: selfSeat, includeC: settings.includeC }) : []), [game, selfSeat, settings.includeC]);
+  const queue = useMemo(() => (onlyKyoku == null ? fullQueue : fullQueue.filter((it) => it.decision.kyoku === onlyKyoku)), [fullQueue, onlyKyoku]);
   const isDone = useCallback((it: QueueItem) => !!(game && reviews[reviewKey(game.id, it.decision.id)]?.checked), [game, reviews]);
   const visible = useMemo(() => queue.filter((it) => !hideDone || !isDone(it) || it.decision.id === selected), [queue, hideDone, isDone, selected]);
   // 記録(タグ・メモ・保存)を付ける相手。キューに無い判断(AI 同士の違い、保存から開いたもの)でも付けられる
@@ -131,7 +137,8 @@ export function App() {
     const decision = game?.decisions.find((d) => d.id === selected);
     return decision ? { decision } : null;
   }, [game, selected]);
-  const diverge = useMemo(() => (game ? buildDivergences(game, { seat: divergeAll ? undefined : selfSeat }) : []), [game, divergeAll, selfSeat]);
+  const fullDiverge = useMemo(() => (game ? buildDivergences(game, { seat: divergeAll ? undefined : selfSeat }) : []), [game, divergeAll, selfSeat]);
+  const diverge = useMemo(() => (onlyKyoku == null ? fullDiverge : fullDiverge.filter((it) => it.decision.kyoku === onlyKyoku)), [fullDiverge, onlyKyoku]);
   /** N / P で動く並び(開いているタブのもの) */
   const list: { decision: Decision }[] = tab === 'queue' ? visible : diverge;
 
@@ -143,6 +150,7 @@ export function App() {
 
   async function openGame(id: string, s: Settings = settings, decisionId?: string) {
     const g = await api.game(id);
+    setOnlyKyoku(null);
     const seat = selfSeatOf(g.names, s.selfName);
     setGame(g);
     setView('review');
@@ -257,9 +265,18 @@ export function App() {
     api.jobs().then(setJobs).catch(() => {});
     await openGame(gameId, settings);
     setPlayBack(gameId);
+    setPlayKyoku(kyokuIndex);
+    setOnlyKyoku(kyokuIndex);
+    setTab('queue');
     setSelected(null);
     setPos({ k: kyokuIndex, e: -1 });
   }
+
+  // 対戦の振り返り: その局の反省項目が出てきたら(解析は後から届く)、最初の 1 件を開く
+  useEffect(() => {
+    if (view !== 'review' || !playBack || onlyKyoku == null || selected || !queue.length) return;
+    goToItem(queue[0]);
+  }, [view, playBack, onlyKyoku, selected, queue, goToItem]);
 
   async function analyze(engine: Engine) {
     if (!game) return;
@@ -389,6 +406,7 @@ export function App() {
             {playBack && game.id === playBack ? (
               <div className="playBack">
                 <span>対戦の振り返り中です。解析が終わったものから表示されます。</span>
+                <label className="check inline"><input type="checkbox" checked={onlyKyoku != null} onChange={(e) => setOnlyKyoku(e.target.checked ? playKyoku : null)} />今打った局だけ</label>
                 <button type="button" className="primary" onClick={() => { setPlayResume(true); setPlayBack(null); setView('play'); }}>対戦に戻る(次の局へ)</button>
               </div>
             ) : null}
@@ -400,6 +418,7 @@ export function App() {
               </span>
               <button type="button" onClick={() => step(1)}>▶</button>
               <button type="button" onClick={() => stepKyoku(1)}>次の局 ▶▶</button>
+              <label className="check inline"><input type="checkbox" checked={markTsumogiri} onChange={(e) => setMarkTsumogiri(e.target.checked)} />ツモ切りに色</label>
               <span className="legend">
                 {game.models.map((m) => (
                   <span key={m.id}>
@@ -413,7 +432,7 @@ export function App() {
               ) : null}
               {game.sources.play ? null : <a href={tenhouViewerUrl(game.id, selfSeat)} target="_blank" rel="noreferrer">天鳳で開く</a>}
             </div>
-            <BoardView game={game} kyokuIndex={pos.k} eventIndex={pos.e} viewpoint={viewpoint} dahai={dahaiHere} models={game.models} onViewpoint={setViewpoint} />
+            <BoardView game={game} kyokuIndex={pos.k} eventIndex={pos.e} viewpoint={viewpoint} dahai={dahaiHere} models={game.models} onViewpoint={setViewpoint} markTsumogiri={markTsumogiri} />
             <div className="details">
               {here.map((d) => (
                 <DecisionDetail key={d.id} d={d} models={game.models} />

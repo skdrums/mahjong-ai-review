@@ -94,7 +94,9 @@ textarea, input:not([type='checkbox']) {
   transform: rotate(-90deg);
 }
 .t.taken { opacity: 0.4; }
-.t.tsumogiri img { filter: brightness(0.9); }
+/* ツモ切りの色載せ(PAIFUL と同じ色。濃いと牌の絵が読みにくいので薄め) */
+.t.tsumogiri::after { content: ''; position: absolute; inset: 0; background: rgba(255, 200, 0, 0.32); border-radius: 3px; pointer-events: none; }
+.slot.gone { visibility: hidden; }
 
 .plate {
   position: absolute; left: 50%; top: calc(50% + 76px); transform: translateX(-50%);
@@ -357,3 +359,6 @@ table.scores .nm { width: 99%; }
 table.scores .num2 { text-align: right; white-space: nowrap; }
 .dots3 { color: var(--teal); margin-left: 4px; }
 .result .yakus { color: var(--muted); font-size: 12px; }
+.soundBtn { margin-top: 8px; width: 100%; border: 1px solid var(--line); border-radius: 6px; padding: 6px 10px; background: #fff; color: var(--muted); text-align: left; }
+.soundBtn.on { border-color: var(--teal); background: #eaf4f2; color: var(--text); }
+.check.inline { margin-top: 0; white-space: nowrap; }

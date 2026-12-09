@@ -5,6 +5,8 @@ import { BAKAZE_LABEL } from '../core/tiles';
 import type { Game } from '../core/types';
 import { BoardView } from './BoardView';
 import { Tile } from './Tile';
+import { playEnd, playEvent } from './sound';
+import { useStored } from './useStored';
 import { api, type EngineInfo, type Opponent, type PlayAction, type PlayConfig, type PlayReview, type PlaySpeed, type PlayState } from './api';
 
 const OPPONENTS: { id: Opponent; label: string; note: string }[] = [
@@ -130,6 +132,37 @@ export function PlayView({ engines, onReview, onSaved, resume, onResumed }: Prop
     return null;
   }, [k]);
 
+  // 相手の手出し: 直前の打牌(次の人のツモが続いていてもよい)がツモ切りでなければ、抜ける動きを見せる
+  const tedashi = useMemo(() => {
+    if (!k || !state) return null;
+    let i = k.events.length - 1;
+    if (i >= 0 && k.events[i].type === 'tsumo') i--;
+    const e = i >= 0 ? k.events[i] : null;
+    if (!e || e.type !== 'dahai' || e.tsumogiri || e.actor === state.humanSeat) return null;
+    // 鳴いた直後の打牌にはツモ牌が無い
+    let j = i - 1;
+    while (j >= 0 && k.events[j].type === 'reach') j--;
+    const before = j >= 0 ? k.events[j] : null;
+    return { seat: e.actor, hadTsumo: !!before && (before.type === 'tsumo' || before.type === 'ankan' || before.type === 'kakan' || before.type === 'dora'), key: i };
+  }, [k, state]);
+
+  // 効果音: 新しく進んだ手順のぶんだけ鳴らす(開いた時点までの手順では鳴らさない)
+  const [sound, setSound] = useStored('playSound', true);
+  const [markTsumogiri, setMarkTsumogiri] = useStored('markTsumogiri', true);
+  const heard = useRef<{ key: string; n: number; ended: boolean } | null>(null);
+  useEffect(() => {
+    if (!state || !k) { heard.current = null; return; }
+    const key = `${state.id}:${state.kyokuIndex}`;
+    const ended = state.phase !== 'playing';
+    const prev = heard.current;
+    heard.current = { key, n: k.events.length, ended };
+    if (!sound || !prev) return;
+    const from = prev.key === key ? prev.n : 0;
+    const fresh = k.events.slice(from).filter((e) => e.type !== 'dora' && e.type !== 'reach_accepted').slice(-3);
+    fresh.forEach((e, i) => setTimeout(() => playEvent(e), i * 90));
+    if (ended && !(prev.key === key && prev.ended)) setTimeout(() => playEnd(k.ends.some((e) => e.type === 'hora')), fresh.length * 90);
+  }, [state, k, sound]);
+
   if (!loaded) return <main className="page" />;
 
   // ---------------------------------------------------------------- 開始前
@@ -217,6 +250,8 @@ export function PlayView({ engines, onReview, onSaved, resume, onResumed }: Prop
               models={[]}
               onViewpoint={() => {}}
               say={ended ? null : say}
+              markTsumogiri={markTsumogiri}
+              tedashi={ended ? null : tedashi}
               play={ended || !discards.length ? undefined : {
                 canDiscard: (pai, tsumo) => discards.some((a) => a.pai === pai && !!a.tsumogiri === tsumo),
                 onDiscard: (pai, tsumo) => {
@@ -277,6 +312,13 @@ export function PlayView({ engines, onReview, onSaved, resume, onResumed }: Prop
               <p className="hint">手牌を押すと切ります。立直後は自動でツモ切りします。</p>
             </section>
           ) : null}
+
+          <section className="card">
+            <h3>表示と音</h3>
+            <label className="check"><input type="checkbox" checked={markTsumogiri} onChange={(e) => setMarkTsumogiri(e.target.checked)} />河のツモ切りに色を付ける</label>
+            <button type="button" className={`soundBtn${sound ? ' on' : ''}`} aria-pressed={sound} onClick={() => setSound(!sound)}>{sound ? '🔊 効果音 オン' : '🔇 効果音 オフ'}</button>
+            <p className="hint">色の無い牌が手出しです。相手の手出しは、手牌のどこか 1 枚が抜ける動きで分かります(抜ける位置はランダム)。</p>
+          </section>
 
           {state.phase === 'kyoku_end' ? (
             <section className="card next">
