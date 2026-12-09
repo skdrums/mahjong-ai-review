@@ -241,7 +241,12 @@ textarea, input:not([type='checkbox']) {
 .pageHead .count { color: var(--muted); font-size: 12px; }
 .pageHead .check { margin-left: auto; }
 /* 保存した判断: 盤面のカードを並べる。盤面は反省画面と同じ部品を縮めて入れる */
-.savedGrid { --mini: 0.6; list-style: none; margin: 12px 0 0; padding: 0; display: grid; gap: 14px; grid-template-columns: repeat(auto-fill, calc(var(--board) * var(--mini) + 22px)); }
+.savedGrid { --mini: 0.6; --cols: 2; list-style: none; margin: 12px 0 0; padding: 0; display: grid; gap: 14px; grid-template-columns: repeat(var(--cols), minmax(0, 1fr)); }
+.savedGrid > li { min-width: 0; }
+/* 列を増やして小さくなった時は、盤面の外の文字と牌も詰める */
+.savedGrid.cols4 .savedCard, .savedGrid.cols5 .savedCard { font-size: 11px; }
+.savedGrid.cols4 .savedCard .vs, .savedGrid.cols5 .savedCard .vs { --w: 20px; min-height: 32px; }
+.savedGrid.cols4 .savedCard .when, .savedGrid.cols5 .savedCard .when { flex-wrap: wrap; gap: 0 8px; }
 .savedCard { display: grid; gap: 8px; align-content: start; height: 100%; text-align: left; background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 10px; cursor: pointer; }
 .savedCard:hover, .savedCard:focus-visible { border-color: var(--teal); outline: none; }
 .savedCard .when { display: flex; align-items: baseline; gap: 8px; }

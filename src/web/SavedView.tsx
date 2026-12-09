@@ -1,5 +1,5 @@
 // 保存した判断の一覧(対局をまたぐ)。その局面の盤面をカードにして並べる。カードを押すと、その対局のその局面を開く。
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { CAUSE_TAGS, type Game, type SavedItem } from '../core/types';
 import { BAKAZE_LABEL } from '../core/tiles';
 import { BoardView } from './BoardView';
@@ -13,10 +13,46 @@ function Action({ item, action }: { item: SavedItem; action: string }) {
   return <span className="actionText">{actionLabel(d.kind, action)}</span>;
 }
 
+// 横に並べる数。選んだ数で画面の幅いっぱいに並べ、盤面はカードの幅に合わせて縮める
+const COLUMN_CHOICES = [2, 3, 4, 5];
+const COLUMNS_KEY = 'savedColumns';
+/** 盤面の部品の元の一辺(styles.css の --board) */
+const BOARD_PX = 700;
+/** カードの内側の余白と枠(左右の合計) */
+const CARD_PAD = 22;
+const GRID_GAP = 14;
+
+function loadColumns(): number {
+  const n = Number(localStorage.getItem(COLUMNS_KEY));
+  return COLUMN_CHOICES.includes(n) ? n : 2;
+}
+
 export function SavedView({ onOpen }: { onOpen: (gameId: string, decisionId: string) => void }) {
   const [items, setItems] = useState<SavedItem[] | null>(null);
   const [tag, setTag] = useState<string | null>(null);
   const [error, setError] = useState('');
+  const [columns, setColumns] = useState(loadColumns);
+  const gridRef = useRef<HTMLUListElement>(null);
+  const [scale, setScale] = useState(0.6);
+
+  // 一覧の幅と並べる数から、盤面の倍率を決める
+  useLayoutEffect(() => {
+    const el = gridRef.current;
+    if (!el) return;
+    const fit = () => {
+      const card = (el.clientWidth - GRID_GAP * (columns - 1)) / columns;
+      setScale(Math.max(0.2, (card - CARD_PAD) / BOARD_PX));
+    };
+    fit();
+    const ro = new ResizeObserver(fit);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [columns]);
+
+  const chooseColumns = (n: number) => {
+    setColumns(n);
+    localStorage.setItem(COLUMNS_KEY, String(n));
+  };
 
   useEffect(() => {
     api.saved().then(setItems).catch((e) => setError(String(e.message || e)));
@@ -34,6 +70,11 @@ export function SavedView({ onOpen }: { onOpen: (gameId: string, decisionId: str
       <div className="pageHead">
         <h2>保存した判断</h2>
         <span className="count">{items ? `${shown.length} 件` : ''}</span>
+        <span className="seg" title="横に並べる数">
+          {COLUMN_CHOICES.map((n) => (
+            <button key={n} type="button" className={columns === n ? 'on' : ''} onClick={() => chooseColumns(n)}>{n}列</button>
+          ))}
+        </span>
       </div>
       <div className="tags">
         <button type="button" className={`tag${tag === null ? ' on' : ''}`} onClick={() => setTag(null)}>すべて</button>
@@ -47,7 +88,7 @@ export function SavedView({ onOpen }: { onOpen: (gameId: string, decisionId: str
       {items && !items.length ? (
         <p className="hint">まだ保存した判断はありません。反省キューや「AI同士の違い」で判断を開いて「保存する」に印を付けると、ここに並びます。</p>
       ) : null}
-      <ul className="savedGrid">
+      <ul className={`savedGrid cols${columns}`} ref={gridRef} style={{ '--mini': scale, '--cols': columns } as React.CSSProperties}>
         {shown.map((it) => {
           const d = it.decision;
           // AI の最善手ごとに、推している AI をまとめる(自分の手と同じものは出さない)
