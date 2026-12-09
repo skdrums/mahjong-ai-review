@@ -155,4 +155,7 @@ export interface SavedItem {
   decision: Decision;
   models: AiModel[];
   review: Review;
+  /** 盤面を描くための、その局の手順と 4 人の名前 */
+  names: string[];
+  kyokuData: Kyoku;
 }

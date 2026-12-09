@@ -1,7 +1,8 @@
-// 保存した判断の一覧(対局をまたぐ)。行を押すと、その対局のその局面を開く。
+// 保存した判断の一覧(対局をまたぐ)。その局面の盤面をカードにして並べる。カードを押すと、その対局のその局面を開く。
 import { useEffect, useMemo, useState } from 'react';
-import { CAUSE_TAGS, type SavedItem } from '../core/types';
+import { CAUSE_TAGS, type Game, type SavedItem } from '../core/types';
 import { BAKAZE_LABEL } from '../core/tiles';
+import { BoardView } from './BoardView';
 import { Tile } from './Tile';
 import { api } from './api';
 import { KIND_LABEL, actionLabel, toneClass } from './labels';
@@ -46,7 +47,7 @@ export function SavedView({ onOpen }: { onOpen: (gameId: string, decisionId: str
       {items && !items.length ? (
         <p className="hint">まだ保存した判断はありません。反省キューや「AI同士の違い」で判断を開いて「保存する」に印を付けると、ここに並びます。</p>
       ) : null}
-      <ul className="savedList">
+      <ul className="savedGrid">
         {shown.map((it) => {
           const d = it.decision;
           // AI の最善手ごとに、推している AI をまとめる(自分の手と同じものは出さない)
@@ -55,17 +56,34 @@ export function SavedView({ onOpen }: { onOpen: (gameId: string, decisionId: str
             const ev = d.evals[m.id];
             if (ev && ev.best !== d.actual) picks.set(ev.best, [...(picks.get(ev.best) ?? []), m.id]);
           }
+          // 盤面の部品は半荘を受け取るので、この局だけの半荘として渡す
+          const mini = { names: it.names, kyokus: [it.kyokuData] } as Game;
+          const open = () => onOpen(it.gameId, d.id);
           return (
             <li key={it.key}>
-              <button type="button" className="savedItem" onClick={() => onOpen(it.gameId, d.id)}>
-                <span className="when">
-                  <strong>{it.date}時</strong>
-                  <small>
+              <div
+                className="savedCard"
+                role="button"
+                tabIndex={0}
+                onClick={open}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    open();
+                  }
+                }}
+              >
+                <div className="when">
+                  <strong>
                     {BAKAZE_LABEL[it.bakaze]}{it.kyoku}局 {it.honba}本場 ・ {it.jun}巡目 ・ {KIND_LABEL[d.kind]}
                     {it.isSelf ? '' : ` ・ ${it.seatName}`}
-                  </small>
-                </span>
-                <span className="vs">
+                  </strong>
+                  <small>{it.date}時</small>
+                </div>
+                <div className="mini">
+                  <BoardView game={mini} kyokuIndex={0} eventIndex={d.event} viewpoint={d.seat} dahai={d.kind === 'dahai' ? d : null} models={it.models} onViewpoint={() => {}} />
+                </div>
+                <div className="vs">
                   <Action item={it} action={d.actual} />
                   {picks.size ? <span className="arrow">→</span> : <span className="same">AI と同じ</span>}
                   {[...picks.entries()].map(([action, ids]) => (
@@ -79,12 +97,14 @@ export function SavedView({ onOpen }: { onOpen: (gameId: string, decisionId: str
                       <Action item={it} action={action} />
                     </span>
                   ))}
-                </span>
-                <span className="note">
-                  {it.review.tags.map((t) => <span key={t} className="tag on">{t}</span>)}
-                  {it.review.memo ? <span className="memo">{it.review.memo}</span> : null}
-                </span>
-              </button>
+                </div>
+                {it.review.tags.length || it.review.memo ? (
+                  <div className="note">
+                    {it.review.tags.map((t) => <span key={t} className="tag on">{t}</span>)}
+                    {it.review.memo ? <span className="memo">{it.review.memo}</span> : null}
+                  </div>
+                ) : null}
+              </div>
             </li>
           );
         })}

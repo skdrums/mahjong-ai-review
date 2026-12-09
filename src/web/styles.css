@@ -240,18 +240,21 @@ textarea, input:not([type='checkbox']) {
 .pageHead h2 { margin: 0; font-size: 18px; }
 .pageHead .count { color: var(--muted); font-size: 12px; }
 .pageHead .check { margin-left: auto; }
-.savedList { list-style: none; margin: 12px 0 0; padding: 0; display: grid; gap: 6px; max-width: 1100px; }
-.savedItem { width: 100%; display: grid; grid-template-columns: 250px minmax(180px, auto) 1fr; gap: 14px; align-items: center; text-align: left; background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 8px 12px; }
-.savedItem:hover { border-color: var(--teal); }
-.savedItem .when { display: grid; }
-.savedItem .when small { color: var(--muted); }
-.savedItem .vs { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-.savedItem .tile, .savedItem img { height: 34px; }
-.savedItem .pick { display: inline-flex; align-items: center; gap: 3px; }
-.savedItem .dots { display: inline-flex; flex-direction: column; gap: 2px; }
-.savedItem .same { color: var(--muted); font-size: 12px; }
-.savedItem .note { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; min-width: 0; }
-.savedItem .memo { color: var(--text); font-size: 12px; white-space: pre-wrap; }
+/* 保存した判断: 盤面のカードを並べる。盤面は反省画面と同じ部品を縮めて入れる */
+.savedGrid { --mini: 0.6; list-style: none; margin: 12px 0 0; padding: 0; display: grid; gap: 14px; grid-template-columns: repeat(auto-fill, calc(var(--board) * var(--mini) + 22px)); }
+.savedCard { display: grid; gap: 8px; align-content: start; height: 100%; text-align: left; background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 10px; cursor: pointer; }
+.savedCard:hover, .savedCard:focus-visible { border-color: var(--teal); outline: none; }
+.savedCard .when { display: flex; align-items: baseline; gap: 8px; }
+.savedCard .when small { color: var(--muted); margin-left: auto; white-space: nowrap; }
+.savedCard .mini { width: calc(var(--board) * var(--mini)); height: calc(var(--board) * var(--mini)); overflow: hidden; border-radius: 9px; }
+.savedCard .mini .board { transform: scale(var(--mini)); transform-origin: 0 0; }
+.savedCard .mini .plate { cursor: pointer; }
+.savedCard .vs { --w: 26px; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; min-height: 40px; }
+.savedCard .pick { display: inline-flex; align-items: center; gap: 3px; }
+.savedCard .dots { display: inline-flex; flex-direction: column; gap: 2px; }
+.savedCard .same { color: var(--muted); font-size: 12px; }
+.savedCard .note { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; min-width: 0; }
+.savedCard .memo { color: var(--text); font-size: 12px; white-space: pre-wrap; }
 .item .mark { color: #c79a45; }
 
 .stats { max-width: 1180px; }
