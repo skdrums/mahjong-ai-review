@@ -21,6 +21,9 @@ describe('天鳳の牌譜リンク', () => {
     expect(tenhouLogIdFromInput('https://naga.dmv.nico/htmls/report_viewer.html?report_id=277d10adf436c0efcc3ec0d6f1dc4346e69bdf1824a740297ac7834d4dcc291fv2_2')).toBeNull();
     expect(tenhouLogIdFromInput(`https://naga.dmv.nico/x?haihu=${ID}`)).toBeNull();
     expect(tenhouLogIdFromInput('https://tenhou.net/0/')).toBeNull();
+    // 個室はロビー番号が 5 桁
+    expect(tenhouLogIdFromInput('https://tenhou.net/0/?log=2026120923gm-0009-12531-41c421d9&tw=3')).toBe('2026120923gm-0009-12531-41c421d9');
+    expect(tenhouLogIdFromInput('2026120923gm-0009-12531-41c421d9')).toBe('2026120923gm-0009-12531-41c421d9');
   });
 
   it('面子のビット列', () => {

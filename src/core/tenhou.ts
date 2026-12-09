@@ -8,7 +8,8 @@
 import { TILE_ORDER } from './tiles';
 import type { Game, Kyoku, KyokuEnd, MjaiEvent, Tile } from './types';
 
-const ID_RE = /\d{10}gm-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{8}/;
+// 牌譜 ID: 日時(10 桁)gm-卓の種類(4 桁)-ロビー番号-乱数(8 桁)。ロビー番号はふつう 4 桁(0000 など)だが、個室は 5 桁になる(例: 12531)
+const ID_RE = /\d{10}gm-[0-9a-f]{4}-[0-9a-f]{4,8}-[0-9a-f]{8}/;
 
 /** 天鳳の牌譜リンク(または牌譜 ID そのもの)から牌譜 ID を取り出す。違えば null */
 export function tenhouLogIdFromInput(input: string): string | null {
