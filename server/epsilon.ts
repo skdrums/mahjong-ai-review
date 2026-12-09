@@ -99,7 +99,8 @@ async function ensureServer(): Promise<void> {
 }
 
 export function stopEpsilon() {
-  if (child) child.kill('SIGTERM');
+  // Mac では Java の終了処理(Metal の後片付け)が落ちてクラッシュ記録を残すので、後片付けをさせずに止める
+  if (child) child.kill('SIGKILL');
 }
 process.on('exit', stopEpsilon);
 
@@ -118,8 +119,8 @@ async function call(method: string, path: string, body?: { json?: unknown; bytes
   try {
     res = await fetch(`${BASE}${path}`, { method, headers, body: payload });
   } catch {
-    // 解析の途中で Java ごと落ちた時(Apple Silicon の Mac では、Epsilon が入力を転送する所で落ちることを確認している)
-    throw new Error(`Epsilon のサーバーが応答しなくなりました(異常終了した可能性があります。${join(DIR, 'server.log')} を見てください)`);
+    // 解析の途中で Java ごと落ちた時。Mac で scripts/epsilon-mac.patch を当てずにビルドした jar だと、入力を転送する所で落ちる
+    throw new Error(`Epsilon のサーバーが応答しなくなりました。Mac の場合は bash scripts/setup-epsilon.sh をもう一度実行してください(Mac 向けの修正を当ててビルドし直します)。ログ: ${join(DIR, 'server.log')}`);
   }
   const text = await res.text();
   let data: any = null;
@@ -145,7 +146,7 @@ export async function analyzeWithEpsilon(game: Game, onProgress: (percent: numbe
 async function restart(): Promise<void> {
   const old = child;
   if (old) {
-    await new Promise<void>((done) => { old.once('exit', () => done()); old.kill('SIGTERM'); });
+    await new Promise<void>((done) => { old.once('exit', () => done()); old.kill('SIGKILL'); });
   }
 }
 

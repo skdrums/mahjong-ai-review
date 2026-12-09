@@ -41,6 +41,24 @@ git -C src fetch -q origin
 git -C src checkout -q "$EPSILON_REF"
 
 JAR="src/epsilon-reviewer/backend/target/epsilon-reviewer-1.0-SNAPSHOT-all.jar"
+
+# Mac 向けの修正(scripts/epsilon-mac.patch)。そのままだと、推論の入力を転送する所で Java ごと落ちる
+# (ページ固定のバッファからのコピーが Metal を通るため)。Mac の時だけ別の経路を使うようにする小さな変更で、他の OS の動きは変えない。
+# まだ当たっていなければ当てて、ビルドし直す
+PATCH="$ROOT/scripts/epsilon-mac.patch"
+if git -C src apply --check "$PATCH" 2>/dev/null; then
+  echo "== Mac 向けの修正を当てる"
+  git -C src apply "$PATCH"
+  rm -f "$JAR"
+fi
+
+build() { (cd src && bash ./mvnw -q "$@" -pl epsilon-reviewer/backend -am -DskipTests package); }
+
+# 依存が手元に揃っていれば(2 回目以降)、ネットワークもトークンも使わずにビルドできる
+if [ ! -f "$JAR" ] && [ -d "$HOME/.m2/repository/ai/djl" ]; then
+  echo "== レビュアーをビルド(手元の依存だけで)"
+  build -o 2>/dev/null || echo "   手元の依存では足りないので、取得してビルドします"
+fi
 if [ ! -f "$JAR" ]; then
   echo "== レビュアーをビルド(初回は数分)"
   # 依存の一部(作者の DJL 派生版)は GitHub Packages にあり、公開でも読み取りにトークンが要る(read:packages)。
@@ -58,7 +76,7 @@ if [ ! -f "$JAR" ]; then
   </servers>
 </settings>
 XML
-  (cd src && bash ./mvnw -q -s ../maven-settings.xml -pl epsilon-reviewer/backend -am -DskipTests package)
+  build -s ../maven-settings.xml
 fi
 
 if [ ! -f "models/$MODEL_ZIP" ]; then
