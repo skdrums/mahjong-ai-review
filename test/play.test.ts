@@ -4,7 +4,8 @@ import { gameToMjai } from '../src/core/mjai';
 import { choiceFromJoint, simpleChoice, wildChoice } from '../src/core/play/bot';
 import { Match, finalScores, nextTable, placement, recordForDecision, recordForReview } from '../src/core/play/match';
 import { fromMj, parseMeld, toMj } from '../src/core/play/mj';
-import type { Action, Request } from '../src/core/play/round';
+import { allTiles, type Action, type Request } from '../src/core/play/round';
+import { newSeed, seededWall, verifyWalls } from '../src/core/play/wall';
 
 export function rng(seed: number): () => number {
   let a = seed >>> 0;
@@ -140,4 +141,53 @@ describe('AI の出力から手を決める', () => {
     expect(choiceFromJoint(req, [{ type: 'daiminkan', p: 0.9 }, { type: 'pon', p: 0.1 }], '5p', false)).toMatchObject({ type: 'pon' });
     expect(choiceFromJoint(req, [{ type: 'hora', p: 1 }], '5p', false)).toBeNull();
   });
+});
+
+describe('山の種', () => {
+  const seed = 'a'.repeat(64);
+  it('種と局の番号が同じなら同じ山。136 枚ちょうどで、番号や種が違えば別の山', () => {
+    const w = seededWall(seed, 0);
+    expect(w).toEqual(seededWall(seed, 0));
+    expect([...w].sort()).toEqual([...allTiles()].sort());
+    expect(w).not.toEqual(seededWall(seed, 1));
+    expect(w).not.toEqual(seededWall('b'.repeat(64), 0));
+    expect(newSeed()).toMatch(/^[0-9a-f]{64}$/);
+    expect(newSeed()).not.toBe(newSeed());
+  });
+
+  it('偏りが無い: 赤五萬がどの位置に来るかを 2 万回数えると、136 か所にほぼ均等', () => {
+    const n = 20000;
+    const count = new Array(136).fill(0);
+    for (let i = 0; i < n; i++) count[seededWall(seed, i).indexOf('5mr')]++;
+    const expected = n / 136;
+    const chi2 = count.reduce((a, c) => a + (c - expected) ** 2 / expected, 0);
+    // 自由度 135 のカイ二乗(平均 135・標準偏差 約 16.4)。偏っていれば桁違いに大きくなる
+    expect(chi2).toBeGreaterThan(80);
+    expect(chi2).toBeLessThan(200);
+  }, 60000);
+
+  it('半荘は種から山を作り、終わってから種を保存する。保存した半荘は種と照らして一致する', () => {
+    const random = rng(7);
+    const m = new Match(['A', 'B', 'C', 'D'], undefined, seed);
+    for (let guard = 0; !m.over && guard < 60; guard++) {
+      const r = m.startRound();
+      for (let step = 0; !r.over && step < 2000; step++) {
+        const choices = new Map<number, Action>();
+        for (const q of r.requests()) choices.set(q.seat, wildChoice(r, q, random));
+        r.act(choices);
+      }
+      m.finishRound();
+      if (!m.over) expect(m.toGame('x', 'd').playSeed).toBeUndefined();
+    }
+    const game = m.toGame('x', 'd');
+    expect(game.playSeed).toBe(seed);
+    const checked = verifyWalls(game);
+    expect(checked.length).toBe(game.kyokus.length);
+    expect(checked.filter((c) => !c.ok)).toEqual([]);
+    // 牌譜を 1 枚書き換えると見つかる
+    const tampered = structuredClone(game);
+    const hand = tampered.kyokus[0].tehais[0];
+    hand[0] = hand[0] === 'E' ? 'S' : 'E';
+    expect(verifyWalls(tampered)[0].ok).toBe(false);
+  }, 60000);
 });

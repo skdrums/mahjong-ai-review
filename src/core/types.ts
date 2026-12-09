@@ -110,6 +110,8 @@ export interface Game {
   sources: Record<string, string>; // engine → 取り込み元(NAGA はレポート ID)
   /** 半荘戦なら true、東風戦なら false(分からなければ無し) */
   hanchan?: boolean;
+  /** 対戦で打った半荘の山の種(src/core/play/wall.ts)。半荘が終わった後にだけ入る。局 i の山は seededWall(種, i) */
+  playSeed?: string;
   importedAt: string;
 }
 

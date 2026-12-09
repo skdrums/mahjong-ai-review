@@ -81,6 +81,7 @@ bash scripts/setup-epsilon.sh   # 初回だけ。engines/epsilon/ に JDK 21・�
 ### しくみ
 
 - 進行は `src/core/play/`(1 局 = `round.ts`、半荘 = `match.ts`)。手順は牌譜と同じ mjai のイベント列に積む。合法手・役・点数は [@kobalab/majiang-core](https://github.com/kobalab/majiang-core)(MIT)を使う
+- **山の乱数**(`src/core/play/wall.ts`): 半荘ごとに暗号用の乱数で 256 ビットの種を作り、局ごとの山は「種 + 局の通し番号」を SHA-512 に通した乱数列で Fisher–Yates で混ぜる(添字は、はみ出た値を捨てて引き直すので偏らない)。先の山は予測できず、種があれば後から同じ山を作り直せる。種は打っている間はサーバーの中だけに置き、半荘が終わってから半荘のデータ(`playSeed`)に書く。`npx tsx scripts/play-verify-wall.mts <対局ID>` で、保存した半荘の配牌・ツモ・ドラ表示が種と合うかを照らせる。席決めも暗号用の乱数
 - Epsilon のレビュアーは「ルール上きちんと終わった半荘」しか読まない。そこで 1 手ごとに、今の局を全員ツモ切りで最後まで進め、その後ろに半荘が終わるまで「親が天和で和了る局」を足した牌譜を作って渡し、今の局面の判断だけを読む(1 手 0.3 秒ほど)
 - そのため、進行は Epsilon の検算(牌譜を再生して点数まで照合する)と同じ結果にならないといけない。`npx tsx scripts/play-conformance.mts` で、bot 同士の自己対戦の牌譜を Epsilon の検算に通して確かめる(230 半荘ぶん・1103 本を通過)
 - Epsilon から答えを取れなかった手は、かんたん bot が代わりに打つ(画面に出る)

@@ -9,6 +9,7 @@
 import { kyokuEndEvents, kyokuEvent, startKyokuEvent, type MjaiRecordEvent } from '../mjai';
 import type { Game, Kyoku, Tile } from '../types';
 import { Round, allTiles, shuffledWall, type RoundOutcome } from './round';
+import { newSeed, seededWall } from './wall';
 
 const BAKAZE: Kyoku['bakaze'][] = ['E', 'S', 'W', 'N'];
 const LAST_ROUND = 7; // 南4局
@@ -75,16 +76,22 @@ export class Match {
   kyokus: Kyoku[] = [];
   round: Round | null = null;
   over = false;
-  private random: () => number;
+  /** 山の種。局ごとの山はここから作る(wall.ts)。半荘が終わるまで外に出さない(先の山が分かってしまう) */
+  readonly seed: string;
+  /** テスト・検算用: 渡すと、種の代わりにこの乱数で山を混ぜる */
+  private random?: () => number;
 
-  constructor(names: string[], random: () => number = Math.random) {
+  constructor(names: string[], random?: () => number, seed: string = newSeed()) {
     this.names = names;
     this.random = random;
+    this.seed = seed;
     this.table = { round: 0, honba: 0, kyotaku: 0, scores: [25000, 25000, 25000, 25000] };
   }
 
   startRound(wall?: Tile[]): Round {
-    this.round = new Round(roundInit(this.table, wall ?? shuffledWall(this.random)));
+    // 局の通し番号 = これまでに終わった局の数(保存した半荘の kyokus の位置と同じ)
+    const made = wall ?? (this.random ? shuffledWall(this.random) : seededWall(this.seed, this.kyokus.length));
+    this.round = new Round(roundInit(this.table, made));
     return this.round;
   }
 
@@ -101,10 +108,11 @@ export class Match {
 
   finalScores(): number[] { return finalScores(this.table); }
 
-  /** 共通形式の半荘にする(終わった局まで。打ちかけの局は入れない) */
+  /** 共通形式の半荘にする(終わった局まで。打ちかけの局は入れない)。種は半荘が終わってから書く */
   toGame(id: string, date: string): Game {
     const final = this.over ? this.finalScores() : [...this.table.scores];
     return {
+      ...(this.over && !this.random ? { playSeed: this.seed } : {}),
       id, date, names: this.names, finalScores: final, points: this.over ? pointsOf(final) : [0, 0, 0, 0],
       kyokus: this.kyokus, models: [], decisions: [], sources: { play: id }, hanchan: true, importedAt: new Date().toISOString(),
     };
