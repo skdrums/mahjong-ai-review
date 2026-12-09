@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { gunzipSync } from 'node:zlib';
 import { describe, expect, it } from 'vitest';
-import { boardAt } from '../src/core/board';
+import { boardAt, junTarget } from '../src/core/board';
 import { gameFromNagaReport } from '../src/core/naga';
 
 const rep = JSON.parse(gunzipSync(readFileSync(new URL('./fixtures/naga-report-1204-1.json.gz', import.meta.url))).toString('utf8'));
@@ -45,5 +45,41 @@ describe('盤面の再生', () => {
       const all = [...b.hands[d.seat], ...(b.tsumo[d.seat] ? [b.tsumo[d.seat]] : [])];
       expect(all).toContain(d.actualTile);
     }
+  });
+});
+
+describe('一巡送り(Shift+← →)', () => {
+  const k = game.kyokus[0];
+  const last = k.events.length - 1;
+  it('進む: どの席でも、止まる所はその席が 14 枚持っている切り番。最後は局の端、端からは null', () => {
+    for (let seat = 0; seat < 4; seat++) {
+      let i = -1;
+      let stops = 0;
+      for (;;) {
+        const t = junTarget(k, i, 1, seat);
+        if (t === null) break;
+        expect(t).toBeGreaterThan(i);
+        if (t < last || ['tsumo', 'chi', 'pon'].includes(k.events[t].type)) {
+          const e = k.events[t];
+          if ('actor' in e && e.actor === seat && ['tsumo', 'chi', 'pon'].includes(e.type)) {
+            const b = boardAt(k, t);
+            expect(b.hands[seat].length + (b.tsumo[seat] ? 1 : 0) + b.melds[seat].length * 3).toBe(14);
+            stops++;
+          }
+        }
+        i = t;
+      }
+      expect(i).toBe(last);
+      expect(stops).toBeGreaterThan(3);
+    }
+  });
+  it('戻る: 進んだ時と同じ所を逆にたどって配牌(-1)に着き、そこからは null', () => {
+    const forward: number[] = [];
+    for (let i = -1; ;) { const t = junTarget(k, i, 1, 0); if (t === null) break; forward.push(t); i = t; }
+    const back: number[] = [];
+    for (let i = last; ;) { const t = junTarget(k, i, -1, 0); if (t === null) break; back.push(t); i = t; }
+    expect(back[back.length - 1]).toBe(-1);
+    expect(back.slice(0, -1).reverse()).toEqual(forward.filter((t) => t < last || back.includes(t)).filter((t) => t !== last));
+    expect(junTarget(k, -1, -1, 0)).toBeNull();
   });
 });
