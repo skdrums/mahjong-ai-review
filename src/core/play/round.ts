@@ -60,8 +60,8 @@ export function allTiles(): Tile[] {
   return out;
 }
 
-/** 乱数(0 以上 1 未満)で山を混ぜる */
-export function shuffledWall(random: () => number = Math.random): Tile[] {
+/** 乱数(0 以上 1 未満)で山を混ぜる。テストと検算用(種を固定した乱数を渡す)。対戦の山は wall.ts の seededWall */
+export function shuffledWall(random: () => number): Tile[] {
   const w = allTiles();
   for (let i = w.length - 1; i > 0; i--) {
     const j = Math.floor(random() * (i + 1));

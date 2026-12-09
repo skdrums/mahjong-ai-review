@@ -7,6 +7,7 @@ import { mjaiLines } from '../src/core/mjai';
 import { choiceFromJoint, simpleChoice } from '../src/core/play/bot';
 import { Match, placement, pointsOf, recordForDecision, recordForReview } from '../src/core/play/match';
 import type { Action, Request } from '../src/core/play/round';
+import { secureInt } from '../src/core/play/wall';
 import type { Kyoku, MjaiEvent } from '../src/core/types';
 import { analyzeRecordWithEpsilon, epsilonJoints, epsilonStatus } from './epsilon';
 import { startCustomJob } from './jobs';
@@ -77,7 +78,7 @@ export function createPlay(input: Partial<PlayConfig>): Session {
 
   const now = new Date();
   const id = `play-${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}`;
-  const humanSeat = Math.floor(Math.random() * 4);
+  const humanSeat = secureInt(4);
   const kinds: (Opponent | 'human')[] = [];
   const names: string[] = [];
   const self = getSettings().selfName || 'あなた';
