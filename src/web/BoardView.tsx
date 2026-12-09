@@ -14,6 +14,15 @@ interface Props {
   dahai: Decision | null;
   models: AiModel[];
   onViewpoint: (seat: number) => void;
+  /** 対戦用: 手前の席の手牌を押して切る。canDiscard が false の牌は暗くして押せない */
+  play?: {
+    canDiscard: (pai: TileCode, tsumo: boolean) => boolean;
+    onDiscard: (pai: TileCode, tsumo: boolean) => void;
+  };
+  /** 対戦用: 発声(ポン・チー・リーチなど)を席の前に出す */
+  say?: { seat: number; text: string; key: number } | null;
+  /** 盤面の上に重ねるもの(対戦のボタンなど) */
+  children?: React.ReactNode;
 }
 
 const WIND = ['東', '南', '西', '北'];
@@ -68,7 +77,7 @@ function Gauge({ pai, dahai, models }: { pai: TileCode; dahai: Decision; models:
   );
 }
 
-export function BoardView({ game, kyokuIndex, eventIndex, viewpoint, dahai, models, onViewpoint }: Props) {
+export function BoardView({ game, kyokuIndex, eventIndex, viewpoint, dahai, models, onViewpoint, play, say, children }: Props) {
   const k = game.kyokus[kyokuIndex];
   const b = boardAt(k, eventIndex);
   const atEnd = eventIndex >= k.events.length - 1;
@@ -98,6 +107,7 @@ export function BoardView({ game, kyokuIndex, eventIndex, viewpoint, dahai, mode
               <span className="score">{b.scores[seat].toLocaleString()}</span>
               {b.reached[seat] ? <span className="stick" /> : null}
             </button>
+            {say && say.seat === seat ? <div key={say.key} className="say"><span>{say.text}</span></div> : null}
             <div className="river">
               {b.rivers[seat].map((r, i) => (
                 <Tile key={i} pai={r.pai} side={r.riichi} className={`${r.taken ? 'taken' : ''}${r.tsumogiri ? ' tsumogiri' : ''}`} />
@@ -105,14 +115,24 @@ export function BoardView({ game, kyokuIndex, eventIndex, viewpoint, dahai, mode
             </div>
             <div className="handrow">
               <span className="hand">
-                {hand.map((pai, i) => (
-                  <span key={i} className={`slot${isSelf && liftIndex === i ? ' lift' : ''}`}>
-                    {isSelf && dahai ? <Gauge pai={pai} dahai={dahai} models={models} /> : null}
-                    <Tile pai={pai} />
-                  </span>
-                ))}
+                {hand.map((pai, i) => {
+                  const can = isSelf && play ? play.canDiscard(pai, false) : false;
+                  return (
+                    <span
+                      key={i}
+                      className={`slot${isSelf && liftIndex === i ? ' lift' : ''}${isSelf && play ? (can ? ' can' : ' cannot') : ''}`}
+                      onClick={can ? () => play!.onDiscard(pai, false) : undefined}
+                    >
+                      {isSelf && dahai ? <Gauge pai={pai} dahai={dahai} models={models} /> : null}
+                      <Tile pai={pai} />
+                    </span>
+                  );
+                })}
                 {tsumo ? (
-                  <span className={`slot tsumo${isSelf && liftIndex === hand.length ? ' lift' : ''}`}>
+                  <span
+                    className={`slot tsumo${isSelf && liftIndex === hand.length ? ' lift' : ''}${isSelf && play ? (play.canDiscard(tsumo, true) ? ' can' : ' cannot') : ''}`}
+                    onClick={isSelf && play && play.canDiscard(tsumo, true) ? () => play.onDiscard(tsumo, true) : undefined}
+                  >
                     {isSelf && dahai ? <Gauge pai={tsumo} dahai={dahai} models={models} /> : null}
                     <Tile pai={tsumo} />
                   </span>
@@ -157,7 +177,9 @@ export function BoardView({ game, kyokuIndex, eventIndex, viewpoint, dahai, mode
                     ? `${game.names[e.actor ?? 0]} ツモ`
                     : `${game.names[e.actor ?? 0]} ロン ← ${game.names[e.target ?? 0]}`}
               </strong>
-              {e.type === 'hora' && e.fan != null ? <span>{e.hu}符{e.fan}翻</span> : null}
+              {e.type === 'ryukyoku' && e.ryukyokuName && e.ryukyokuName !== '荒牌平局' ? <span>{e.ryukyokuName}</span> : null}
+              {e.type === 'hora' && e.fan != null ? <span>{e.fan >= 13 && e.yakuNames ? '役満' : `${e.hu}符${e.fan}翻`}</span> : null}
+              {e.yakuNames ? <span className="yakus">{e.yakuNames.join(' ')}</span> : null}
               <span className="deltas">
                 {e.deltas.map((d, s) => (d ? <span key={s} className={d > 0 ? 'plus' : 'minus'}>{game.names[s]} {d > 0 ? '+' : ''}{d.toLocaleString()}</span> : null))}
               </span>
@@ -165,6 +187,7 @@ export function BoardView({ game, kyokuIndex, eventIndex, viewpoint, dahai, mode
           ))}
         </div>
       ) : null}
+      {children}
     </div>
   );
 }

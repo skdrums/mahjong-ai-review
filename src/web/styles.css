@@ -307,3 +307,53 @@ table.metrics th, table.metrics td { white-space: nowrap; width: auto; }
 table.metrics .val { min-width: 78px; padding-left: 14px; }
 table.metrics td.note, table.metrics thead th:last-child { white-space: normal; width: 34%; }
 .scrollX { overflow-x: auto; }
+
+/* ---------- AI と対戦 ---------- */
+.playWrap { display: flex; gap: 18px; align-items: flex-start; }
+.playBoard { flex: none; }
+.playSide { width: 300px; display: grid; gap: 12px; align-content: start; }
+.playSide .card h3 { margin-top: 0; }
+.slot.can { cursor: pointer; }
+.slot.can:hover .t { transform: translateY(-8px); }
+.slot.cannot .t { filter: brightness(0.55); }
+.say { position: absolute; left: 50%; bottom: 92px; transform: translateX(-50%); z-index: 3; pointer-events: none; animation: sayFade 1.4s ease-out forwards; }
+.say span { display: inline-block; background: rgba(20, 30, 26, 0.82); color: #fff; font-size: 24px; font-weight: 800; letter-spacing: 0.08em; padding: 6px 18px; border-radius: 10px; }
+.rot1 .say span { transform: rotate(90deg); }
+.rot2 .say span { transform: rotate(180deg); }
+.rot3 .say span { transform: rotate(-90deg); }
+@keyframes sayFade { 0%, 60% { opacity: 1; } 100% { opacity: 0; } }
+.playActions { position: absolute; right: 14px; bottom: 74px; z-index: 4; display: flex; gap: 8px; align-items: flex-end; }
+.playActions .act { --w: 26px; font-size: 15px; font-weight: 700; padding: 9px 18px; border: 0; border-radius: 9px; background: #fffdf7; box-shadow: 0 2px 8px rgba(0, 0, 0, 0.35); display: inline-flex; gap: 1px; align-items: center; }
+.playActions .act:hover { filter: brightness(1.06); }
+.playActions .act.win { background: #d2452d; color: #fff; }
+.playActions .act.riichi { background: #e0a52e; }
+.playActions .act.riichi.on { outline: 3px solid #fff; }
+.playActions .act.pass { background: rgba(0, 0, 0, 0.45); color: #fff; }
+.playActions .act.variant { padding: 6px 10px; }
+.playHint { position: absolute; right: 14px; bottom: 126px; z-index: 4; color: #fff; font-size: 12px; background: rgba(0, 0, 0, 0.4); padding: 3px 9px; border-radius: 6px; }
+.playBack { width: var(--board); display: flex; align-items: center; gap: 12px; justify-content: space-between; background: #eaf4f2; border: 1px solid #b9dcd7; border-radius: 8px; padding: 6px 10px; }
+.playBack .primary { margin-top: 0; white-space: nowrap; }
+.setup { max-width: 760px; display: grid; gap: 8px; }
+.setup h3 { margin: 10px 0 2px; font-size: 13px; }
+.setupRow { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+select { width: 100%; font: inherit; border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; background: #fff; }
+.notes { margin: 4px 0 0; padding-left: 18px; }
+.seg.wide { margin-left: 0; width: fit-content; }
+.seg.wide button { padding: 6px 22px; font-size: 13px; }
+.choices { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.choice { display: flex; gap: 8px; align-items: flex-start; border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; background: #fff; cursor: pointer; }
+.choice.on { border-color: var(--teal); background: #eaf4f2; }
+.choice span { display: grid; gap: 2px; }
+.choice small { color: var(--muted); }
+.primary.big { font-size: 14px; font-weight: 700; padding: 10px 18px; width: fit-content; }
+.ghost { background: transparent; border: 1px solid var(--line); border-radius: 6px; padding: 6px 12px; color: var(--muted); }
+.playSide .next { display: grid; gap: 8px; }
+.playSide .next .primary.big { width: 100%; margin-top: 0; }
+table.scores { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+table.scores td { padding: 3px 4px; border-bottom: 1px solid var(--line); }
+table.scores tr.self td { font-weight: 700; }
+table.scores td:first-child { white-space: nowrap; color: var(--muted); }
+table.scores .nm { width: 99%; }
+table.scores .num2 { text-align: right; white-space: nowrap; }
+.dots3 { color: var(--teal); margin-left: 4px; }
+.result .yakus { color: var(--muted); font-size: 12px; }
