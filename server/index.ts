@@ -4,6 +4,7 @@ import { existsSync, readFileSync, statSync } from 'node:fs';
 import { extname, join, normalize, resolve } from 'node:path';
 import { MIAI_MODES } from '../src/core/miai';
 import { ENGINES, engineInfo, listJobs, startJob, type Engine } from './jobs';
+import { actPlay, createPlay, currentPlay, getPlay, nextKyoku, playView, reviewPlay, setAuto, waitPlay } from './play';
 import { DATA_DIR, getGame, getReviews, getSettings, allStats, importGames, listGames, saveReview, saveSettings, savedItems } from './store';
 
 const PORT = Number(process.env.API_PORT || 5178);
@@ -47,6 +48,9 @@ async function api(req: IncomingMessage, res: ServerResponse, path: string) {
     const body = await readBody(req);
     if (!ENGINES.includes(body.engine)) return send(res, 400, { error: 'engine は epsilon か miai です' });
     try {
+      // 打ちかけの対戦は、対戦側のやり方(半荘を終わらせた牌譜を作る)で解析する
+      const play = getPlay(decodeURIComponent(m[1]));
+      if (play && play.phase !== 'finished') return send(res, 200, reviewPlay(play, body.engine as Engine, true));
       return send(res, 200, startJob(decodeURIComponent(m[1]), body.engine as Engine));
     } catch (e) {
       return send(res, 400, { error: e instanceof Error ? e.message : String(e) });
@@ -64,6 +68,26 @@ async function api(req: IncomingMessage, res: ServerResponse, path: string) {
     return send(res, 200, saveReview(body.key, {
       checked: !!r.checked, tags: Array.isArray(r.tags) ? r.tags.map(String) : [], memo: String(r.memo || ''), gap: !!r.gap, updatedAt: '',
     }));
+  }
+  // --- AI との対戦 ---
+  if (path === '/api/play' && method === 'GET') {
+    const cur = currentPlay();
+    return send(res, 200, cur ? playView(cur) : null);
+  }
+  if (path === '/api/play' && method === 'POST') return send(res, 200, playView(createPlay(await readBody(req))));
+  if ((m = path.match(/^\/api\/play\/([^/]+)(?:\/(act|next|auto))?$/))) {
+    const play = getPlay(decodeURIComponent(m[1]));
+    if (!play) return send(res, 404, { error: '対戦がありません(サーバーを起動し直すと、打ちかけの対戦は消えます)' });
+    if (!m[2] && method === 'GET') {
+      await waitPlay(play, Number(new URL(req.url || '/', 'http://localhost').searchParams.get('v') ?? -1));
+      return send(res, 200, playView(play));
+    }
+    if (method !== 'POST') return send(res, 404, { error: 'not found' });
+    const body = await readBody(req);
+    if (m[2] === 'act' && !actPlay(play, body)) return send(res, 400, { error: 'その手は今選べません' });
+    if (m[2] === 'next' && !nextKyoku(play)) return send(res, 400, { error: '次の局へ進めません' });
+    if (m[2] === 'auto') setAuto(play, body);
+    return send(res, 200, playView(play));
   }
   if (path === '/api/settings' && method === 'GET') return send(res, 200, getSettings());
   if (path === '/api/settings' && method === 'PUT') {

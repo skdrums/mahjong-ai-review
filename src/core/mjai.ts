@@ -32,6 +32,10 @@ export function kyokuEvent(k: Kyoku, i: number, seat?: number): MjaiRecordEvent 
   return { ...e };
 }
 
+const RYUKYOKU_REASON: Record<string, string> = {
+  '荒牌平局': 'exhaustive_draw', '流し満貫': 'nagashimangan', '九種九牌': 'kyushukyuhai', '四風連打': 'sufonrenta', '四家立直': 'suchareach', '四開槓': 'sukaikan', '三家和': 'sanchaho',
+};
+
 function endEvent(e: KyokuEnd): MjaiRecordEvent {
   if (e.type === 'hora') {
     const ev: MjaiRecordEvent = { type: 'hora', actor: e.actor, target: e.target, deltas: e.deltas };
@@ -41,6 +45,9 @@ function endEvent(e: KyokuEnd): MjaiRecordEvent {
   }
   const ev: MjaiRecordEvent = { type: 'ryukyoku', deltas: e.deltas };
   if (e.tenpais) ev.tenpais = e.tenpais;
+  // 対戦で打った局は流局の種類が分かるので書く(Epsilon が結果の種類まで照合する)
+  const reason = e.ryukyokuName ? RYUKYOKU_REASON[e.ryukyokuName] : undefined;
+  if (reason) ev.reason = reason;
   return ev;
 }
 

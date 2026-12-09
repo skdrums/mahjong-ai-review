@@ -1,6 +1,6 @@
 import type { GameStats } from '../core/stats';
 import type { AiModel, SavedItem } from '../core/types';
-import type { Game, GameSummary, Review, ReviewMap } from '../core/types';
+import type { Game, GameSummary, Kyoku, Review, ReviewMap } from '../core/types';
 
 export interface Settings {
   selfName: string;
@@ -33,7 +33,45 @@ async function call<T>(path: string, init?: RequestInit): Promise<T> {
   return body as T;
 }
 
+export type Opponent = 'epsilon' | 'epsilon-sample' | 'simple';
+export type PlaySpeed = 'fast' | 'normal' | 'slow';
+export type PlayReview = 'kyoku' | 'game';
+export interface PlayConfig { opponents: Opponent[]; speed: PlaySpeed; review: PlayReview; }
+export interface PlayAuto { win: boolean; noCalls: boolean; tsumogiri: boolean; }
+/** 対戦で選べる手。mj はサーバーに送り返すための印 */
+export interface PlayAction {
+  type: 'dahai' | 'reach' | 'ankan' | 'kakan' | 'chi' | 'pon' | 'daiminkan' | 'hora' | 'ryukyoku' | 'pass';
+  pai?: string;
+  tsumogiri?: boolean;
+  consumed?: string[];
+  mj?: string;
+}
+export interface PlayState {
+  id: string;
+  version: number;
+  phase: 'playing' | 'kyoku_end' | 'finished';
+  config: PlayConfig;
+  auto: PlayAuto;
+  humanSeat: number;
+  names: string[];
+  kinds: string[];
+  kyoku: Kyoku | null;
+  kyokuIndex: number;
+  request: { kind: 'turn' | 'react'; actions: PlayAction[] } | null;
+  thinking: number | null;
+  scores: number[];
+  notice: string;
+  error: string;
+  final: { scores: number[]; points: number[]; order: number[] } | null;
+}
+
 export const api = {
+  play: () => call<PlayState | null>('/api/play'),
+  playStart: (config: PlayConfig) => call<PlayState>('/api/play', { method: 'POST', body: JSON.stringify(config) }),
+  playWait: (id: string, version: number) => call<PlayState>(`/api/play/${encodeURIComponent(id)}?v=${version}`),
+  playAct: (id: string, a: PlayAction) => call<PlayState>(`/api/play/${encodeURIComponent(id)}/act`, { method: 'POST', body: JSON.stringify({ type: a.type, mj: a.mj }) }),
+  playNext: (id: string) => call<PlayState>(`/api/play/${encodeURIComponent(id)}/next`, { method: 'POST', body: '{}' }),
+  playAuto: (id: string, auto: Partial<PlayAuto>) => call<PlayState>(`/api/play/${encodeURIComponent(id)}/auto`, { method: 'POST', body: JSON.stringify(auto) }),
   games: () => call<GameSummary[]>('/api/games'),
   game: (id: string) => call<Game>(`/api/games/${encodeURIComponent(id)}`),
   importGames: (urls: string[]) => call<ImportResult[]>('/api/import', { method: 'POST', body: JSON.stringify({ urls }) }),

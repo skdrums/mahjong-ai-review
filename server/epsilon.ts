@@ -6,7 +6,7 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync, openSy
 import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { epsilonModelLabel, jointFromEpsilonResult } from '../src/core/epsilon';
-import { mergeEngine, partialsFromJoint } from '../src/core/joint';
+import { mergeEngine, partialsFromJoint, type JointDecision } from '../src/core/joint';
 import { withoutKiriage } from '../src/core/kiriage';
 import { gameToMjai, mjaiLines } from '../src/core/mjai';
 import type { Game } from '../src/core/types';
@@ -104,14 +104,17 @@ export function stopEpsilon() {
 }
 process.on('exit', stopEpsilon);
 
-function ownerCookie(): string {
-  const file = join(DIR, 'owner.key');
+/** Epsilon は持ち主ごとに解析を 1 本ずつしか受けないので、対戦中の問い合わせ(play)は局後の解析(main)と別の持ち主にする */
+type Owner = 'main' | 'play';
+
+function ownerCookie(owner: Owner = 'main'): string {
+  const file = join(DIR, owner === 'main' ? 'owner.key' : 'owner-play.key');
   if (!existsSync(file)) writeFileSync(file, randomBytes(32).toString('base64url'));
   return `epsilon_reviewer_owner=${readFileSync(file, 'utf8').trim()}`;
 }
 
-async function call(method: string, path: string, body?: { json?: unknown; bytes?: Buffer }): Promise<any> {
-  const headers: Record<string, string> = { cookie: ownerCookie() };
+async function call(method: string, path: string, body?: { json?: unknown; bytes?: Buffer }, owner: Owner = 'main'): Promise<any> {
+  const headers: Record<string, string> = { cookie: ownerCookie(owner) };
   let payload: BodyInit | undefined;
   if (body?.json !== undefined) { headers['content-type'] = 'application/json'; payload = JSON.stringify(body.json); }
   if (body?.bytes) { headers['content-type'] = 'application/octet-stream'; payload = new Uint8Array(body.bytes); }
@@ -150,23 +153,75 @@ async function restart(): Promise<void> {
   }
 }
 
-async function analyzeOnce(game: Game, onProgress: (percent: number) => void): Promise<Game> {
+/** mjai の牌譜(1 行 1 イベント)を解析させて、結果の文書を返す */
+async function analyzeRecord(lines: string, model: any, onProgress: (percent: number) => void, pollMs: number, owner: Owner = 'main'): Promise<{ doc: any; resultId: string }> {
+  const record = await call('POST', '/api/records', { bytes: Buffer.from(lines, 'utf8') }, owner);
+  const started = await call('POST', '/api/analyses', { json: { recordId: record.recordId, modelId: model.modelId, revision: model.revision } }, owner);
+  let resultId = '';
+  for (;;) {
+    const job = await call('GET', `/api/jobs/${encodeURIComponent(started.jobId)}`, undefined, owner);
+    onProgress(Number(job.progress) || 0);
+    if (job.status === 'completed') { resultId = job.resultId; break; }
+    if (job.status === 'failed' || job.status === 'cancelled') throw new Error(`Epsilon の解析に失敗しました(${job.error?.code || job.status})`);
+    await new Promise((r) => setTimeout(r, pollMs));
+  }
+  const doc = await call('GET', `/api/results/${encodeURIComponent(resultId)}`, undefined, owner);
+  return { doc, resultId };
+}
+
+async function availableModel(): Promise<any> {
   await ensureServer();
   const catalog = await call('GET', '/api/models');
   const model = (catalog.models as any[]).find((m) => m.modelId === MODEL_ID);
   if (!model?.available) throw new Error(`Epsilon のモデルを開けません(${join(DIR, 'server.log')} を見てください)`);
-  // Epsilon は切り上げ満貫なしで検算するので、切り上げ満貫の和了は標準の点数に直して渡す(手順は同じ)
-  const record = await call('POST', '/api/records', { bytes: Buffer.from(mjaiLines(gameToMjai(withoutKiriage(game).game)), 'utf8') });
-  const started = await call('POST', '/api/analyses', { json: { recordId: record.recordId, modelId: model.modelId, revision: model.revision } });
-  let resultId = '';
-  for (;;) {
-    const job = await call('GET', `/api/jobs/${encodeURIComponent(started.jobId)}`);
-    onProgress(Number(job.progress) || 0);
-    if (job.status === 'completed') { resultId = job.resultId; break; }
-    if (job.status === 'failed' || job.status === 'cancelled') throw new Error(`Epsilon の解析に失敗しました(${job.error?.code || job.status})`);
-    await new Promise((r) => setTimeout(r, 1000));
+  return model;
+}
+
+/** 実験・対戦用: mjai の牌譜をそのまま解析させて、局面ごとの選択肢を返す */
+export async function epsilonJoints(lines: string): Promise<JointDecision[]> {
+  const model = await availableModel();
+  const { doc, resultId } = await analyzeRecord(lines, model, () => {}, 40, 'play');
+  // 対戦中は 1 手ごとに結果が増えるので、読んだら消す
+  call('DELETE', `/api/results/${encodeURIComponent(resultId)}`, undefined, 'play').catch(() => {});
+  return jointFromEpsilonResult(doc);
+}
+
+/**
+ * 牌譜が Epsilon の検算(再生して点数まで照合する)を通るかだけを確かめる。通らなければ理由を投げる。
+ * 読み込んだ牌譜は解析しないと 30 分残り、1 人 4 件・全体 64 件までなので、毎回別の持ち主として送り、上限に当たったら起動し直す。
+ */
+export async function epsilonCheckRecord(lines: string): Promise<void> {
+  for (let attempt = 0; ; attempt++) {
+    await ensureServer();
+    const res = await fetch(`${BASE}/api/records`, {
+      method: 'POST',
+      headers: { cookie: `epsilon_reviewer_owner=${randomBytes(32).toString('base64url')}`, 'content-type': 'application/octet-stream' },
+      body: new Uint8Array(Buffer.from(lines, 'utf8')),
+    });
+    if (res.ok) return;
+    const text = await res.text();
+    if (res.status === 429 && attempt < 2) { await restart(); continue; }
+    let message = text.slice(0, 600);
+    try { message = JSON.parse(text).message || message; } catch { /* JSON でない応答 */ }
+    throw new Error(`Epsilon: ${message}`);
   }
-  const doc = await call('GET', `/api/results/${encodeURIComponent(resultId)}`);
+}
+
+/**
+ * 対戦の途中の半荘など、牌譜を別に用意して解析させる。lines の先頭 count 局が game の局で、
+ * その後ろ(半荘を終わらせるために足した局)の判断は捨てる。
+ */
+export async function analyzeRecordWithEpsilon(game: Game, lines: string, count: number, onProgress: (percent: number) => void): Promise<Game> {
+  const model = await availableModel();
+  const { doc, resultId } = await analyzeRecord(lines, model, onProgress, 500);
+  const joints = jointFromEpsilonResult(doc).filter((j) => j.kyoku < count);
+  return mergeEngine(game, 'epsilon', [{ model: { id: `epsilon:${model.revision}`, label: epsilonModelLabel(doc) }, partials: partialsFromJoint(game, joints) }], resultId);
+}
+
+async function analyzeOnce(game: Game, onProgress: (percent: number) => void): Promise<Game> {
+  const model = await availableModel();
+  // Epsilon は切り上げ満貫なしで検算するので、切り上げ満貫の和了は標準の点数に直して渡す(手順は同じ)
+  const { doc, resultId } = await analyzeRecord(mjaiLines(gameToMjai(withoutKiriage(game).game)), model, onProgress, 1000);
   const partials = partialsFromJoint(game, jointFromEpsilonResult(doc));
   return mergeEngine(game, 'epsilon', [{ model: { id: `epsilon:${model.revision}`, label: epsilonModelLabel(doc) }, partials }], resultId);
 }

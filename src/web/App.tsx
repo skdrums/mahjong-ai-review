@@ -6,6 +6,7 @@ import { tenhouViewerUrl } from '../core/tenhou';
 import { TIERS, TIER_LABEL, buildQueue, reviewKey, selfSeatOf, type QueueItem } from '../core/queue';
 import { CAUSE_TAGS, type AiModel, type Decision, type Game, type GameSummary, type Review, type ReviewMap } from '../core/types';
 import { BoardView } from './BoardView';
+import { PlayView } from './PlayView';
 import { SavedView } from './SavedView';
 import { StatsView } from './StatsView';
 import { Tile } from './Tile';
@@ -94,7 +95,10 @@ export function App() {
   const [viewpoint, setViewpoint] = useState(0);
   const [selected, setSelected] = useState<string | null>(null); // 選んでいる反省項目(判断 ID)
   const [hideDone, setHideDone] = useState(false);
-  const [view, setView] = useState<'review' | 'saved' | 'stats'>('review');
+  const [view, setView] = useState<'review' | 'saved' | 'stats' | 'play'>('review');
+  // 対戦から振り返りを開いている間は、その対戦の ID(戻るボタンを出す)
+  const [playBack, setPlayBack] = useState<string | null>(null);
+  const [playResume, setPlayResume] = useState(false);
   const [tab, setTab] = useState<'queue' | 'diverge'>('queue');
   const [divergeAll, setDivergeAll] = useState(false); // AI 同士の違いに他家の判断も含める
   const [importText, setImportText] = useState('');
@@ -248,6 +252,15 @@ export function App() {
     return () => clearInterval(timer);
   }, [active, game, reloadGames]);
 
+  /** 対戦から: その局を牌譜ビューアで開く(解析は走り始めているので、ジョブも見始める) */
+  async function reviewFromPlay(gameId: string, kyokuIndex: number) {
+    api.jobs().then(setJobs).catch(() => {});
+    await openGame(gameId, settings);
+    setPlayBack(gameId);
+    setSelected(null);
+    setPos({ k: kyokuIndex, e: -1 });
+  }
+
   async function analyze(engine: Engine) {
     if (!game) return;
     try {
@@ -302,6 +315,7 @@ export function App() {
           <button type="button" className={view === 'review' ? 'on' : ''} onClick={() => setView('review')}>反省</button>
           <button type="button" className={view === 'saved' ? 'on' : ''} onClick={() => setView('saved')}>保存</button>
           <button type="button" className={view === 'stats' ? 'on' : ''} onClick={() => setView('stats')}>統計</button>
+          <button type="button" className={view === 'play' ? 'on' : ''} onClick={() => setView('play')}>対戦</button>
         </nav>
         <section>
           <h2>対局</h2>
@@ -367,9 +381,17 @@ export function App() {
         <SavedView onOpen={(gameId, decisionId) => openGame(gameId, settings, decisionId)} />
       ) : view === 'stats' ? (
         <StatsView />
+      ) : view === 'play' ? (
+        <PlayView engines={engines} onReview={reviewFromPlay} onSaved={reloadGames} resume={playResume} onResumed={() => setPlayResume(false)} />
       ) : game ? (
         <>
           <main className="main">
+            {playBack && game.id === playBack ? (
+              <div className="playBack">
+                <span>対戦の振り返り中です。解析が終わったものから表示されます。</span>
+                <button type="button" className="primary" onClick={() => { setPlayResume(true); setPlayBack(null); setView('play'); }}>対戦に戻る(次の局へ)</button>
+              </div>
+            ) : null}
             <div className="toolbar">
               <button type="button" onClick={() => stepKyoku(-1)}>◀◀ 前の局</button>
               <button type="button" onClick={() => step(-1)}>◀</button>
@@ -389,7 +411,7 @@ export function App() {
               {game.sources.naga ? (
                 <a href={nagaViewerUrl(game.sources.naga)} target="_blank" rel="noreferrer">NAGAで開く</a>
               ) : null}
-              <a href={tenhouViewerUrl(game.id, selfSeat)} target="_blank" rel="noreferrer">天鳳で開く</a>
+              {game.sources.play ? null : <a href={tenhouViewerUrl(game.id, selfSeat)} target="_blank" rel="noreferrer">天鳳で開く</a>}
             </div>
             <BoardView game={game} kyokuIndex={pos.k} eventIndex={pos.e} viewpoint={viewpoint} dahai={dahaiHere} models={game.models} onViewpoint={setViewpoint} />
             <div className="details">

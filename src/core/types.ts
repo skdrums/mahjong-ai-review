@@ -31,6 +31,10 @@ export interface KyokuEnd {
   yakus?: [number, number][];
   horaTehais?: Tile[];
   tenpais?: boolean[];
+  /** 役の名前(対戦で打った局だけ) */
+  yakuNames?: string[];
+  /** 流局の種類(対戦で打った局だけ): 荒牌平局 / 流し満貫 / 九種九牌 / 四風連打 / 四家立直 / 四開槓 / 三家和 */
+  ryukyokuName?: string;
 }
 
 export interface Kyoku {

@@ -2,7 +2,7 @@
 // 判断の局面ごとに全選択肢の確率を取る。
 //   - /api/act/options は同じ送信元から 2 秒に 1 回まで。早いと 429 + Retry-After
 //   - 送ったイベントはその席の対局に積まれていくので、同じ入力は 2 回送らない
-import { mergeEngine, partialsFromJoint, type JointDecision } from '../src/core/joint';
+import { extractEngine, mergeEngine, partialsFromJoint, type JointDecision } from '../src/core/joint';
 import { MIAI_MODE_LABEL, miaiModelId, miaiQueryPoints, optionsFromMiaiAction, type MiaiMode } from '../src/core/miai';
 import { kyokuEndEvents, kyokuEvent, startGameEvent, startKyokuEvent, type MjaiRecordEvent } from '../src/core/mjai';
 import type { Game } from '../src/core/types';
@@ -33,16 +33,16 @@ async function post(path: string, body?: unknown): Promise<any> {
   }
 }
 
-export function miaiQueryCount(game: Game, seat: number): number {
-  return game.kyokus.reduce((a, k) => a + miaiQueryPoints(k, seat).length, 0);
+export function miaiQueryCount(game: Game, seat: number, from = 0): number {
+  return game.kyokus.slice(from).reduce((a, k) => a + miaiQueryPoints(k, seat).length, 0);
 }
 
-async function runMode(game: Game, seat: number, mode: MiaiMode, tick: () => void): Promise<JointDecision[]> {
+async function runMode(game: Game, seat: number, mode: MiaiMode, from: number, tick: () => void): Promise<JointDecision[]> {
   const { player } = await post('/api/act/players');
   const joints: JointDecision[] = [];
   let pending: MjaiRecordEvent[] = [startGameEvent(game, { seat })];
   let last = 0;
-  for (let ki = 0; ki < game.kyokus.length; ki++) {
+  for (let ki = from; ki < game.kyokus.length; ki++) {
     const k = game.kyokus[ki];
     const points = new Set(miaiQueryPoints(k, seat));
     pending.push(startKyokuEvent(k, seat));
@@ -65,14 +65,19 @@ async function runMode(game: Game, seat: number, mode: MiaiMode, tick: () => voi
   return joints;
 }
 
-/** 自分の席の判断を miai に聞いて、結果を入れた半荘を返す。modes を複数渡すとモードごとに 1 モデルになる */
-export async function analyzeWithMiai(game: Game, seat: number, modes: MiaiMode[], onProgress: (percent: number) => void): Promise<Game> {
-  const total = miaiQueryCount(game, seat) * modes.length;
+/**
+ * 自分の席の判断を miai に聞いて、結果を入れた半荘を返す。modes を複数渡すとモードごとに 1 モデルになる。
+ * from を渡すと、その局から後だけを聞いて、それより前の局の結果は今あるものを残す(対戦で 1 局ずつ足していく時)。
+ */
+export async function analyzeWithMiai(game: Game, seat: number, modes: MiaiMode[], onProgress: (percent: number) => void, from = 0): Promise<Game> {
+  const total = miaiQueryCount(game, seat, from) * modes.length;
+  const before = from > 0 ? extractEngine(game, 'miai') : [];
   let done = 0;
   const results = [];
   for (const mode of modes) {
-    const joints = await runMode(game, seat, mode, () => onProgress(Math.floor((++done / Math.max(1, total)) * 100)));
-    results.push({ model: { id: miaiModelId(mode), label: `miai ${MIAI_MODE_LABEL[mode]}` }, partials: partialsFromJoint(game, joints) });
+    const joints = await runMode(game, seat, mode, from, () => onProgress(Math.floor((++done / Math.max(1, total)) * 100)));
+    const kept = before.find((r) => r.model.id === miaiModelId(mode))?.partials.filter((p) => p.kyoku < from) ?? [];
+    results.push({ model: { id: miaiModelId(mode), label: `miai ${MIAI_MODE_LABEL[mode]}` }, partials: [...kept, ...partialsFromJoint(game, joints)] });
   }
   return mergeEngine(game, 'miai', results, modes.join(','));
 }

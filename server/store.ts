@@ -128,7 +128,7 @@ export function savedItems(): SavedItem[] {
 }
 
 // 統計は半荘ごとに数え直すと重い(向聴数の計算)ので、ファイルが変わるまで覚えておく
-const statsCache = new Map<string, { stamp: number; names: string[]; date: string; seats: GameStats['seats']; models: AiModel[] }>();
+const statsCache = new Map<string, { stamp: number; names: string[]; date: string; seats: GameStats['seats']; models: AiModel[]; play: boolean }>();
 
 /** 対局ごとの回数(古い順)と、出てくる AI の一覧 */
 export function allStats(): { games: GameStats[]; models: AiModel[] } {
@@ -142,9 +142,11 @@ export function allStats(): { games: GameStats[]; models: AiModel[] } {
     let c = statsCache.get(f);
     if (!c || c.stamp !== stamp) {
       const game = readJson<Game>(path, null as never);
-      c = { stamp, names: game.names, date: game.date, seats: seatStats(game), models: game.models };
+      // AI と打った対戦は、天鳳の成績と混ざらないよう統計に入れない
+      c = { stamp, names: game.names, date: game.date, seats: seatStats(game), models: game.models, play: !!game.sources?.play };
       statsCache.set(f, c);
     }
+    if (c.play) continue;
     for (const m of c.models) models.set(m.id, m);
     games.push({ id: f.replace(/\.json$/, ''), date: c.date, names: c.names, selfSeat: selfSeatOf(c.names, settings.selfName), seats: c.seats });
   }
