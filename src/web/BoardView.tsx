@@ -1,3 +1,4 @@
+import { useEffect, useMemo, useState } from 'react';
 import { boardAt, type Meld } from '../core/board';
 import { BAKAZE_LABEL, kindOf } from '../core/tiles';
 import type { AiModel, Decision, Game, Tile as TileCode } from '../core/types';
@@ -21,11 +22,20 @@ interface Props {
   };
   /** 対戦用: 発声(ポン・チー・リーチなど)を席の前に出す */
   say?: { seat: number; text: string; key: number } | null;
+  /** 河のツモ切りの牌に色を載せる(載っていない牌が手出し) */
+  markTsumogiri?: boolean;
+  /**
+   * 対戦用: 伏せた手牌からの手出しを見せる。ツモ牌を横に置いたまま、手牌のどこか 1 枚が抜けて、少ししてから詰まる。
+   * 抜ける位置は乱数(本当の位置を見せると、並べ方から手牌を読めてしまうため)。ツモ切りは横のツモ牌が消えるだけ
+   */
+  tedashi?: { seat: number; hadTsumo: boolean; key: number } | null;
   /** 盤面の上に重ねるもの(対戦のボタンなど) */
   children?: React.ReactNode;
 }
 
 const WIND = ['東', '南', '西', '北'];
+/** 手出しで抜けた所を空けておく時間 */
+const TEDASHI_MS = 550;
 
 function MeldView({ meld, seat }: { meld: Meld; seat: number }) {
   if (meld.type === 'ankan') {
@@ -77,10 +87,20 @@ function Gauge({ pai, dahai, models }: { pai: TileCode; dahai: Decision; models:
   );
 }
 
-export function BoardView({ game, kyokuIndex, eventIndex, viewpoint, dahai, models, onViewpoint, play, say, children }: Props) {
+export function BoardView({ game, kyokuIndex, eventIndex, viewpoint, dahai, models, onViewpoint, play, say, markTsumogiri, tedashi, children }: Props) {
   const k = game.kyokus[kyokuIndex];
   const b = boardAt(k, eventIndex);
   const atEnd = eventIndex >= k.events.length - 1;
+
+  // 手出しの見せ方: key が変わるたびに抜ける位置を引き直し、少ししたら詰める
+  const tedashiKey = tedashi ? tedashi.key : -1;
+  const gapAt = useMemo(() => Math.random(), [tedashiKey]);
+  const [closed, setClosed] = useState(-1);
+  useEffect(() => {
+    if (tedashiKey < 0) return;
+    const t = setTimeout(() => setClosed(tedashiKey), TEDASHI_MS);
+    return () => clearTimeout(t);
+  }, [tedashiKey]);
 
   // 実際に切った牌を1枚だけ持ち上げる(赤とふつうの5を区別。無ければ同じ種類の最初の1枚)
   let liftIndex = -1; // 手牌の index。ツモ牌は hand.length
@@ -96,8 +116,16 @@ export function BoardView({ game, kyokuIndex, eventIndex, viewpoint, dahai, mode
       {[0, 1, 2, 3].map((rel) => {
         const seat = (viewpoint + rel) % 4;
         const isSelf = rel === 0;
-        const hand = b.hands[seat];
-        const tsumo = b.tsumo[seat];
+        let hand = b.hands[seat];
+        let tsumo = b.tsumo[seat];
+        // 手出しの直後: 抜けた 1 枚ぶんを空けて、ツモ牌はまだ横に置いておく
+        let gap = -1;
+        if (tedashi && tedashi.seat === seat && !isSelf && closed !== tedashi.key && !tsumo) {
+          const shown = tedashi.hadTsumo ? hand.length : hand.length + 1;
+          gap = Math.min(shown - 1, Math.floor(gapAt * shown));
+          if (tedashi.hadTsumo) tsumo = '?';
+          else hand = [...hand, '?'];
+        }
         const wind = WIND[(seat - k.oya + 4) % 4];
         return (
           <div key={seat} className={`seat rot${rel}`}>
@@ -110,7 +138,7 @@ export function BoardView({ game, kyokuIndex, eventIndex, viewpoint, dahai, mode
             {say && say.seat === seat ? <div key={say.key} className="say"><span>{say.text}</span></div> : null}
             <div className="river">
               {b.rivers[seat].map((r, i) => (
-                <Tile key={i} pai={r.pai} side={r.riichi} className={`${r.taken ? 'taken' : ''}${r.tsumogiri ? ' tsumogiri' : ''}`} />
+                <Tile key={i} pai={r.pai} side={r.riichi} className={`${r.taken ? 'taken' : ''}${markTsumogiri && r.tsumogiri ? ' tsumogiri' : ''}`} />
               ))}
             </div>
             <div className="handrow">
@@ -120,7 +148,7 @@ export function BoardView({ game, kyokuIndex, eventIndex, viewpoint, dahai, mode
                   return (
                     <span
                       key={i}
-                      className={`slot${isSelf && liftIndex === i ? ' lift' : ''}${isSelf && play ? (can ? ' can' : ' cannot') : ''}`}
+                      className={`slot${isSelf && liftIndex === i ? ' lift' : ''}${isSelf && play ? (can ? ' can' : ' cannot') : ''}${gap === i ? ' gone' : ''}`}
                       onClick={can ? () => play!.onDiscard(pai, false) : undefined}
                     >
                       {isSelf && dahai ? <Gauge pai={pai} dahai={dahai} models={models} /> : null}
