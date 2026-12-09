@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
-import { nextStop } from '../core/board';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { junTarget, nextStop } from '../core/board';
 import { buildDivergences, type DivergenceItem } from '../core/divergence';
 import { nagaViewerUrl } from '../core/naga';
 import { tenhouViewerUrl } from '../core/tenhou';
@@ -14,6 +14,19 @@ import { Tile } from './Tile';
 import { api, type Engine, type EngineInfo, type Job, type Settings } from './api';
 import { MIAI_MODES, MIAI_MODE_LABEL } from '../core/miai';
 import { KIND_LABEL, VERDICT_LABEL, actionLabel, junOf, kyokuLabel, pct, toneClass } from './labels';
+
+/** 入力欄にフォーカスがあるか(文字を打っている間は、盤面のキー操作を効かせない) */
+function isTyping(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) return false;
+  return target.isContentEditable || target.tagName === 'TEXTAREA' || target.tagName === 'INPUT' || target.tagName === 'SELECT';
+}
+
+/** キーボード(Tab)でフォーカスを当てたボタン・リンクか。マウスで押した後に残っているだけのものは含めない */
+function isKeyboardFocusedControl(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) return false;
+  const control = target.closest("button, a[href], summary, [role='button']");
+  return control?.matches(':focus-visible') ?? false;
+}
 
 const EMPTY_REVIEW: Review = { checked: false, tags: [], memo: '', gap: false, updatedAt: '' };
 
@@ -94,6 +107,11 @@ export function App() {
   const [game, setGame] = useState<Game | null>(null);
   const [pos, setPos] = useState<Pos>({ k: 0, e: -1 });
   const [viewpoint, setViewpoint] = useState(0);
+  const viewpointRef = useRef(viewpoint);
+  viewpointRef.current = viewpoint;
+  const posRef = useRef(pos);
+  posRef.current = pos;
+  const [playing, setPlaying] = useState(false); // Space で再生中
   const [selected, setSelected] = useState<string | null>(null); // 選んでいる反省項目(判断 ID)
   const [hideDone, setHideDone] = useState(false);
   const [view, setView] = useState<'review' | 'saved' | 'stats' | 'play'>('review');
@@ -186,6 +204,17 @@ export function App() {
     },
     [game],
   );
+  /** 一巡: 手前の席の次(前)の切り番へ。この局に無ければ局の端、端にいれば隣の局へ */
+  const stepJun = useCallback(
+    (dir: 1 | -1) => {
+      if (!game) return;
+      const p = posRef.current;
+      const target = junTarget(game.kyokus[p.k], p.e, dir, viewpointRef.current);
+      if (target === null) step(dir);
+      else setPos({ k: p.k, e: target });
+    },
+    [game, step],
+  );
   const stepKyoku = useCallback(
     (dir: 1 | -1) => {
       if (!game) return;
@@ -228,18 +257,47 @@ export function App() {
   }, [current, queue, isDone, saveReview, goToItem]);
 
   useEffect(() => {
+    // 牌譜ビューアのキーは PAIFUL と同じ割り当て(ramu の GameBoard)。A / D だけは、打牌時間が無いので長考の代わりに反省項目へ飛ぶ
     const onKey = (ev: KeyboardEvent) => {
-      const el = ev.target as HTMLElement;
-      if (el.tagName === 'TEXTAREA' || el.tagName === 'INPUT') return;
-      if (ev.key === 'ArrowRight') { ev.preventDefault(); ev.shiftKey ? stepKyoku(1) : step(1); }
-      else if (ev.key === 'ArrowLeft') { ev.preventDefault(); ev.shiftKey ? stepKyoku(-1) : step(-1); }
-      else if (ev.key === 'n' || ev.key === 'N') stepItem(1);
-      else if (ev.key === 'p' || ev.key === 'P') stepItem(-1);
-      else if (ev.key === 'Enter' && tab === 'queue' && view === 'review') { ev.preventDefault(); checkAndNext(); }
+      if (view !== 'review' || !game) return;
+      if (isTyping(ev.target) || ev.metaKey || ev.ctrlKey || ev.altKey) return;
+      switch (ev.key) {
+        case 'ArrowRight': ev.preventDefault(); ev.shiftKey ? stepJun(1) : step(1); break;
+        case 'ArrowLeft': ev.preventDefault(); ev.shiftKey ? stepJun(-1) : step(-1); break;
+        case ' ': ev.preventDefault(); setPlaying((p) => !p); break;
+        // 視点の回転
+        case 'w': setViewpoint((v) => (v + 3) % 4); break;
+        case 's': setViewpoint((v) => (v + 1) % 4); break;
+        // 前・次の反省項目(PAIFUL では長考)
+        case 'a': stepItem(-1); break;
+        case 'd': stepItem(1); break;
+        // 局の移動。Mac の delete は Backspace として届く
+        case 'Backspace': case 'Delete': ev.preventDefault(); stepKyoku(-1); break;
+        case 'Enter':
+          // Tab で選んだボタンやリンクの上では、Enter はそのボタンを押す操作のまま
+          if (isKeyboardFocusedControl(ev.target)) break;
+          ev.preventDefault();
+          stepKyoku(1);
+          break;
+        // PAIFUL に無いキー: チェックして次へ
+        case 'c': if (tab === 'queue') checkAndNext(); break;
+      }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [step, stepKyoku, stepItem, checkAndNext, tab, view]);
+  }, [step, stepJun, stepKyoku, stepItem, checkAndNext, tab, view, game]);
+
+  // Space の再生: 1 秒ごとに 1 手進める。半荘の最後まで行ったら止まる
+  useEffect(() => {
+    if (!playing || view !== 'review' || !game) return;
+    const timer = setInterval(() => {
+      const p = posRef.current;
+      if (p.k >= game.kyokus.length - 1 && p.e >= game.kyokus[p.k].events.length - 1) setPlaying(false);
+      else step(1);
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [playing, view, game, step]);
+  useEffect(() => { setPlaying(false); }, [game?.id, view]);
 
   // 解析のジョブ。走っている間は 2 秒ごとに見て、終わったら開いている対局を読み直す
   const active = jobs.some((j) => j.status === 'running' || j.status === 'queued');
@@ -389,8 +447,12 @@ export function App() {
         </section>
         <section className="keys">
           <h2>キー操作</h2>
-          <p>← → 手順 / Shift+← → 局</p>
-          <p>N P 次・前の項目 / Enter チェックして次へ</p>
+          <p>← → 1手 / Shift+← → 1巡</p>
+          <p>Space 再生・停止</p>
+          <p>W S 視点を回す</p>
+          <p>A D 前・次の反省項目</p>
+          <p>Delete Enter 前・次の局</p>
+          <p>C チェックして次へ</p>
         </section>
       </aside>
 

@@ -129,3 +129,17 @@ export function nextStop(k: Kyoku, i: number, dir: 1 | -1): number {
   }
   return Math.max(-1, Math.min(last, j));
 }
+
+/**
+ * 一巡送り(PAIFUL の Shift+← →): 手順 i から見て、その席の次(前)の切り番 = ツモか鳴きの直後で、これから切る局面。
+ * この局にもう無ければ局の端(最後 / 配牌)。すでに端にいれば null(呼ぶ側が隣の局へ進める)
+ */
+export function junTarget(k: Kyoku, i: number, dir: 1 | -1, seat: number): number | null {
+  const last = k.events.length - 1;
+  for (let j = i + dir; j >= 0 && j <= last; j += dir) {
+    const e = k.events[j];
+    if ((e.type === 'tsumo' || e.type === 'chi' || e.type === 'pon') && e.actor === seat) return j;
+  }
+  const edge = dir === 1 ? last : -1;
+  return i === edge ? null : edge;
+}
