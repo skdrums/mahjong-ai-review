@@ -3,6 +3,7 @@ import { gunzipSync } from 'node:zlib';
 import { describe, expect, it } from 'vitest';
 import { boardAt, junTarget } from '../src/core/board';
 import { gameFromNagaReport } from '../src/core/naga';
+import { doraOf } from '../src/core/tiles';
 
 const rep = JSON.parse(gunzipSync(readFileSync(new URL('./fixtures/naga-report-1204-1.json.gz', import.meta.url))).toString('utf8'));
 const game = gameFromNagaReport(rep, 'x');
@@ -81,5 +82,14 @@ describe('一巡送り(Shift+← →)', () => {
     expect(back[back.length - 1]).toBe(-1);
     expect(back.slice(0, -1).reverse()).toEqual(forward.filter((t) => t < last || back.includes(t)).filter((t) => t !== last));
     expect(junTarget(k, -1, -1, 0)).toBeNull();
+  });
+});
+
+describe('ドラ表示牌 → ドラ', () => {
+  it('数牌は次の数、9 は 1 に戻る。赤 5 が表示牌なら 6', () => {
+    expect(['1m', '9m', '4p', '5sr', '9s'].map(doraOf)).toEqual(['2m', '1m', '5p', '6s', '1s']);
+  });
+  it('風牌は東南西北、三元牌は白發中で回る', () => {
+    expect(['E', 'S', 'W', 'N', 'P', 'F', 'C'].map(doraOf)).toEqual(['S', 'W', 'N', 'E', 'F', 'C', 'P']);
   });
 });
