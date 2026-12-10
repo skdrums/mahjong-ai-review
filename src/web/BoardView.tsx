@@ -52,18 +52,19 @@ function MeldView({ meld, seat }: { meld: Meld; seat: number }) {
   // 鳴いた相手の方向に、鳴いた牌を横向きで置く(上家=左、対面=中、下家=右)
   const rel = meld.from != null ? (meld.from - seat + 4) % 4 : 3;
   const at = rel === 3 ? 0 : rel === 2 ? 1 : meld.consumed.length;
-  const tiles: { pai: TileCode; side: boolean }[] = meld.consumed.map((pai) => ({ pai, side: false }));
-  const called: { pai: TileCode; side: boolean }[] = [];
-  if (meld.called) called.push({ pai: meld.called, side: true });
-  if (meld.added) called.push({ pai: meld.added, side: true });
-  tiles.splice(at, 0, ...called);
-  return (
-    <span className="meld">
-      {tiles.map((t, i) => (
-        <Tile key={i} pai={t.pai} side={t.side} />
-      ))}
-    </span>
-  );
+  const own = meld.consumed.map((pai, i) => <Tile key={`own-${i}`} pai={pai} />);
+  // 加槓の牌は横に並べず、鳴いた牌の上に重ねる(PAIFUL の牌譜ビューアと同じ)
+  const called =
+    meld.called && meld.added ? (
+      <span key="called" className="stacked">
+        <Tile pai={meld.added} side />
+        <Tile pai={meld.called} side />
+      </span>
+    ) : meld.called || meld.added ? (
+      <Tile key="called" pai={(meld.called || meld.added) as TileCode} side />
+    ) : null;
+  if (called) own.splice(at, 0, called);
+  return <span className="meld">{own}</span>;
 }
 
 function Gauge({ pai, dahai, models }: { pai: TileCode; dahai: Decision; models: AiModel[] }) {
