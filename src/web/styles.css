@@ -127,6 +127,8 @@ textarea, input:not([type='checkbox']) {
 .slot.lift .t { transform: translateY(-9px); }
 .melds { --w: 24px; display: flex; align-items: flex-end; gap: 6px; }
 .meld { display: inline-flex; align-items: flex-end; }
+/* 加槓: 鳴いた牌(下)の上に足した牌を重ねる */
+.meld .stacked { display: inline-flex; flex-direction: column-reverse; }
 
 .gauge {
   position: absolute; left: 1px; right: 1px; bottom: calc(100% + 12px); height: 46px;
