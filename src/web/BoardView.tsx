@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { boardAt, type Meld } from '../core/board';
-import { BAKAZE_LABEL, kindOf } from '../core/tiles';
+import { BAKAZE_LABEL, doraOf, kindOf } from '../core/tiles';
 import type { AiModel, Decision, Game, Tile as TileCode } from '../core/types';
 import { Tile } from './Tile';
 import { pct, toneClass } from './labels';
@@ -187,8 +187,9 @@ export function BoardView({ game, kyokuIndex, eventIndex, viewpoint, dahai, mode
           {k.honba}本場 ・ 供託{b.kyotaku}
         </div>
         <div className="dora">
+          <span className="doraLabel">ドラ</span>
           {b.doraMarkers.map((d, i) => (
-            <Tile key={i} pai={d} />
+            <Tile key={i} pai={doraOf(d)} />
           ))}
         </div>
         <div className="sub">残り {b.left}</div>
