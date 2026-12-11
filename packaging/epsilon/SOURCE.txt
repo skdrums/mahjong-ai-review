@@ -1,0 +1,13 @@
+epsilon-reviewer.jar は Epsilon(https://github.com/KoutaChan/Epsilon)の AI レビュアー(epsilon-reviewer/backend)をビルドしたものです。
+
+- 元のソース: https://github.com/KoutaChan/Epsilon のコミット @EPSILON_REF@
+- 変更: 同じフォルダーの epsilon-mac.patch を当てています(Mac の時だけ、推論の入力を別の経路で渡す。他の OS の動きは変えません)
+- ビルド: ./mvnw -P windows-native,cpu-osx -pl epsilon-reviewer/backend -am -DskipTests package
+  (1 つの jar で Windows・Mac・Linux のどれでも動くよう、OS ごとの JNI ライブラリをまとめて入れています)
+- ライセンス: GNU General Public License v3.0(LICENSE)。jar に含まれる第三者のソフトウェアのライセンスは LICENSES/ を見てください
+
+The jar is built from the source above with epsilon-mac.patch applied, and is distributed under the GNU GPL v3.0.
+You can obtain the complete corresponding source from the repository and commit above plus the patch in this folder.
+
+モデルの重み(Epsilon-Prism)は MIT License で、アプリが初回に上のリポジトリの Releases から取得します。
+作者からのお願い: 人と打つオンライン対局や大会で、対局中に AI の判断を見ること・AI に打たせることには使わないでください。
