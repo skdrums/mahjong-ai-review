@@ -2,6 +2,7 @@
   "name": "mahjong-ai-review",
   "private": true,
   "version": "0.1.4",
+  "license": "GPL-3.0-only",
   "type": "module",
   "engines": {
     "node": ">=22"
