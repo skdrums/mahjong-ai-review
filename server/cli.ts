@@ -1,5 +1,5 @@
 // 使い方:
-//   npm run import -- <天鳳の牌譜リンク | NAGA の解析レポート URL>...
+//   npm run import -- <天鳳の牌譜リンク | NAGA の解析レポート URL | 極雀の検討ページのリンク>...
 //   npm run analyze -- <epsilon|miai> <牌譜ID|all>
 import { ENGINES, listJobs, startJob, waitJobs, type Engine } from './jobs';
 import { importGames, listGames } from './store';
@@ -27,5 +27,5 @@ if (command === 'analyze' && ENGINES.includes(args[0] as Engine) && args[1]) {
   process.exit(listJobs().every((j) => j.status === 'done') ? 0 : 1);
 }
 
-console.error('使い方:\n  npm run import -- <天鳳の牌譜リンク | NAGA の解析レポート URL>...\n  npm run analyze -- <epsilon|miai> <牌譜ID|all>');
+console.error('使い方:\n  npm run import -- <天鳳の牌譜リンク | NAGA の解析レポート URL | 極雀の検討ページのリンク>...\n  npm run analyze -- <epsilon|miai> <牌譜ID|all>');
 process.exit(1);

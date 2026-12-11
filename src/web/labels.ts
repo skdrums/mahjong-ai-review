@@ -27,7 +27,7 @@ export function pct(v: number): string {
   return `${Math.round(v * 100)}%`;
 }
 
-/** モデルの色。AI(engine)ごとに色みを分け、同じ AI の中は濃淡で分ける(NAGA=青、Epsilon=紫、miai=砂色) */
+/** モデルの色。AI(engine)ごとに色みを分け、同じ AI の中は濃淡で分ける(NAGA=青、Epsilon=紫、miai=砂色、ほか=灰) */
 export function toneClass(model: AiModel, models: AiModel[]): string {
   const i = models.filter((m) => m.engine === model.engine).findIndex((m) => m.id === model.id);
   const base = model.engine === 'naga' ? 'n' : model.engine === 'epsilon' ? 'e' : model.engine === 'miai' ? 'm' : 'x';

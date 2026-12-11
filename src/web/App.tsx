@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { junTarget, nextStop } from '../core/board';
 import { buildDivergences, type DivergenceItem } from '../core/divergence';
+import { gokujanReviewUrl } from '../core/gokujan';
 import { nagaViewerUrl } from '../core/naga';
 import { tenhouViewerUrl } from '../core/tenhou';
 import { TIERS, TIER_LABEL, buildQueue, reviewKey, selfSeatOf, type QueueItem } from '../core/queue';
@@ -457,7 +458,7 @@ export function App() {
         </section>
         <section>
           <h2>取り込み</h2>
-          <textarea value={importText} onChange={(e) => setImportText(e.target.value)} placeholder="天鳳の牌譜リンク、または NAGA の解析レポートの URL(改行で複数)" rows={3} />
+          <textarea value={importText} onChange={(e) => setImportText(e.target.value)} placeholder="天鳳の牌譜リンク、NAGA の解析レポートの URL、極雀の検討ページのリンク(改行で複数)" rows={3} />
           <button type="button" className="primary" onClick={doImport} disabled={busy || !importText.trim()}>
             {busy ? '取り込み中…' : '取り込む'}
           </button>
@@ -537,6 +538,9 @@ export function App() {
               </span>
               {game.sources.naga ? (
                 <a href={nagaViewerUrl(game.sources.naga)} target="_blank" rel="noreferrer">NAGAで開く</a>
+              ) : null}
+              {game.sources.gokujan ? (
+                <a href={gokujanReviewUrl(game.sources.gokujan)} target="_blank" rel="noreferrer">極雀で開く</a>
               ) : null}
               {game.sources.play ? null : <a href={tenhouViewerUrl(game.id, selfSeat)} target="_blank" rel="noreferrer">天鳳で開く</a>}
             </div>

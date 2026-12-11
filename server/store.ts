@@ -2,12 +2,14 @@
 import { mkdirSync, readFileSync, readdirSync, renameSync, statSync, writeFileSync, existsSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { gunzipSync } from 'node:zlib';
-import { carryEngine } from '../src/core/joint';
+import { carryEngine, extractEngine, mergeEngine } from '../src/core/joint';
+import { gokujanMatchesGame, gokujanModelId, gokujanTaskIdFromInput, partialsFromGokujanReview } from '../src/core/gokujan';
 import { MIAI_MODES, type MiaiMode } from '../src/core/miai';
 import { gameFromNagaReport, nagaReportIdFromUrl, nagaReportUrl } from '../src/core/naga';
 import { gameFromTenhouLog, tenhouLogIdFromInput, tenhouLogUrl } from '../src/core/tenhou';
 import { buildQueue, queueProgress, selfSeatOf } from '../src/core/queue';
 import { junOf, seatStats, type GameStats } from '../src/core/stats';
+import { fetchGokujanReview } from './gokujan';
 import type { AiModel, Game, GameSummary, Review, ReviewMap, SavedItem } from '../src/core/types';
 
 export const DATA_DIR = resolve(process.env.DATA_DIR || 'data');
@@ -179,32 +181,61 @@ async function fetchTenhouLog(id: string): Promise<string> {
 }
 
 /**
- * 取り込み。1 件ごとに、天鳳の牌譜リンク(または牌譜 ID)か、NAGA の解析レポートの URL(または ID)かを見分ける。
+ * 極雀の検討結果を、取り込み済みの同じ対局に入れる(検討結果には牌譜の ID が無いので、配牌で対局を探す)。
+ * 同じモデルの前の結果は置き換え、極雀の別のモデルの結果は残す。
+ */
+async function importGokujan(taskId: string): Promise<string> {
+  const { doc, modelName } = await fetchGokujanReview(taskId);
+  const files = existsSync(GAMES_DIR) ? readdirSync(GAMES_DIR).filter((f) => f.endsWith('.json')) : [];
+  let game: Game | null = null;
+  for (const f of files) {
+    const g = readJson<Game>(join(GAMES_DIR, f), null as never);
+    if (gokujanMatchesGame(doc, g)) { game = g; break; }
+  }
+  if (!game) throw new Error('この検討結果と同じ対局が取り込まれていません。先に(または一緒に)天鳳の牌譜リンクか NAGA の解析レポートの URL を取り込んでください');
+  const id = gokujanModelId(modelName);
+  const partials = partialsFromGokujanReview(doc, game);
+  const others = extractEngine(game, 'gokujan').filter((r) => r.model.id !== id);
+  saveGame(mergeEngine(game, 'gokujan', [...others, { model: { id, label: `極雀 ${modelName}` }, partials }], taskId));
+  return game.id;
+}
+
+/**
+ * 取り込み。1 件ごとに、天鳳の牌譜リンク(または牌譜 ID)か、NAGA の解析レポートの URL(または ID)か、極雀の検討ページのリンクかを見分ける。
  *   - 天鳳: 手順だけの半荘を作る(AI の評価は無し)。もう取り込んである半荘は、そのまま残す
  *   - NAGA: 同じ牌譜は上書きする(反省の記録と他の AI の結果は残る)
+ *   - 極雀: 取り込み済みの同じ対局に評価を足す。一緒に貼った牌譜が先に入るよう、最後に回す
  */
 export async function importGames(inputs: string[]): Promise<ImportResult[]> {
-  const out: ImportResult[] = [];
-  for (const input of inputs) {
+  const out: ImportResult[] = new Array(inputs.length);
+  const order = inputs.map((_, i) => i).sort((a, b) => Number(!!gokujanTaskIdFromInput(inputs[a])) - Number(!!gokujanTaskIdFromInput(inputs[b])) || a - b);
+  for (const at of order) {
+    const input = inputs[at];
     try {
+      const taskId = gokujanTaskIdFromInput(input);
+      if (taskId) {
+        // existing: 半荘は前からあるので、取り込み後の自動解析は走らせない
+        out[at] = { input, ok: true, gameId: await importGokujan(taskId), existing: true };
+        continue;
+      }
       const logId = tenhouLogIdFromInput(input);
       if (logId) {
-        if (getGame(logId)) { out.push({ input, ok: true, gameId: logId, existing: true }); continue; }
+        if (getGame(logId)) { out[at] = { input, ok: true, gameId: logId, existing: true }; continue; }
         saveGame(gameFromTenhouLog(await fetchTenhouLog(logId), logId));
-        out.push({ input, ok: true, gameId: logId });
+        out[at] = { input, ok: true, gameId: logId };
         continue;
       }
       const reportId = nagaReportIdFromUrl(input);
-      if (!reportId) throw new Error('天鳳の牌譜リンクでも NAGA の解析レポートの URL でもありません');
+      if (!reportId) throw new Error('天鳳の牌譜リンクでも、NAGA の解析レポートの URL でも、極雀の検討ページのリンクでもありません');
       let game = gameFromNagaReport(await fetchNagaReport(reportId), reportId);
       // 取り込み直しでも、他の AI の解析結果は残す
       const old = getGame(game.id);
       if (old) for (const engine of new Set(old.models.map((m) => m.engine))) if (engine !== 'naga') game = carryEngine(game, old, engine);
       if (old?.sources.tenhou) game.sources.tenhou = old.sources.tenhou;
       saveGame(game);
-      out.push({ input, ok: true, gameId: game.id });
+      out[at] = { input, ok: true, gameId: game.id };
     } catch (e) {
-      out.push({ input, ok: false, error: e instanceof Error ? e.message : String(e) });
+      out[at] = { input, ok: false, error: e instanceof Error ? e.message : String(e) };
     }
   }
   return out;
