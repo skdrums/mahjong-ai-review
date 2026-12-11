@@ -110,6 +110,9 @@ export function stopEpsilon() {
 }
 process.on('exit', stopEpsilon);
 
+/** 解析の途中で Java ごと落ちた時 */
+class ServerGone extends Error {}
+
 /** Epsilon は持ち主ごとに解析を 1 本ずつしか受けないので、対戦中の問い合わせ(play)は局後の解析(main)と別の持ち主にする */
 type Owner = 'main' | 'play';
 
@@ -129,7 +132,7 @@ async function call(method: string, path: string, body?: { json?: unknown; bytes
     res = await fetch(`${BASE}${path}`, { method, headers, body: payload });
   } catch {
     // 解析の途中で Java ごと落ちた時。Mac で scripts/epsilon-mac.patch を当てずにビルドした jar だと、入力を転送する所で落ちる
-    throw new Error(`Epsilon のサーバーが応答しなくなりました。Mac の場合は bash scripts/setup-epsilon.sh をもう一度実行してください(Mac 向けの修正を当ててビルドし直します)。ログ: ${join(DIR, 'server.log')}`);
+    throw new ServerGone(`Epsilon のサーバーが応答しなくなりました。Mac の場合は bash scripts/setup-epsilon.sh をもう一度実行してください(Mac 向けの修正を当ててビルドし直します)。ログ: ${join(DIR, 'server.log')}`);
   }
   const text = await res.text();
   let data: any = null;
@@ -140,15 +143,17 @@ async function call(method: string, path: string, body?: { json?: unknown; bytes
 
 /** 半荘を Epsilon-Prism に解析させて、結果を入れた半荘を返す(全席ぶん) */
 export async function analyzeWithEpsilon(game: Game, onProgress: (percent: number) => void): Promise<Game> {
-  try {
-    return await analyzeOnce(game, onProgress);
-  } catch (e) {
-    // Mac の初回: ライブラリのフォルダーができた後に、場所を教えて起動し直すと通る
-    if (child && !startedWithLibs && nativeLibDirs().length) {
-      await restart();
-      return analyzeOnce(game, onProgress);
+  let retried = false;
+  for (;;) {
+    try {
+      return await analyzeOnce(game, onProgress);
+    } catch (e) {
+      // Mac の初回: ライブラリのフォルダーができた後に、場所を教えて起動し直すと通る
+      if (child && !startedWithLibs && nativeLibDirs().length) { await restart(); continue; }
+      // Java ごと落ちた時(Mac でまれに起きる)は、起動し直して 1 回だけやり直す
+      if (e instanceof ServerGone && !retried) { retried = true; await restart(); continue; }
+      throw e;
     }
-    throw e;
   }
 }
 
