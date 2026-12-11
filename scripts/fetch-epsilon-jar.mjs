@@ -8,7 +8,7 @@ import { join } from 'node:path';
 
 const TAG = 'epsilon-reviewer-107d297';
 const ZIP = `${TAG}.zip`;
-const SHA256 = '24434437330e98d74b8947ccabbbc9cb4933a74b835281abbd77602659238751';
+const SHA256 = '46d2fe1d1565bb6f8d2d55e8fb780dd3ec1b576915405c735b21170094dce88c';
 const REPO = process.env.GITHUB_REPOSITORY || 'skdrums/mahjong-ai-review';
 
 if (existsSync('vendor/epsilon/epsilon-reviewer.jar')) {
