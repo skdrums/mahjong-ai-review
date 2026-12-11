@@ -194,7 +194,7 @@ AI を足す時は、その AI の出力を `JointDecision`(局面ごとの全�
 
 ## ライセンス
 
-[GNU General Public License v3.0](LICENSE)。
+[GNU Affero General Public License v3.0](LICENSE)。
 
 配布版のアプリに入っている他のソフトウェア:
 
@@ -204,6 +204,7 @@ AI を足す時は、その AI の出力を `JointDecision`(局面ごとの全�
 | Epsilon-Prism の重み(初回に取得) | MIT | 同上の Releases |
 | [@kobalab/majiang-core](https://github.com/kobalab/majiang-core) | MIT | 対戦の合法手・役・点数 |
 | Electron / React | MIT | アプリの枠・画面 |
+| 牌画像(`src/web/tiles/`。PAIFUL の classic 配色) | 作者(skdrums)の許可のもとで、このリポジトリと一緒に配布 | [PAIFUL](https://paiful.com) |
 | Java の実行環境(Eclipse Temurin。初回に取得) | GPL-2.0 with Classpath Exception | [adoptium.net](https://adoptium.net) |
 
 ## Code signing policy
