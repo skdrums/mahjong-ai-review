@@ -23,7 +23,8 @@ export interface Settings {
   /** miai に聞くモード(複数ならモードごとに 1 つの AI として数える) */
   miaiModes: MiaiMode[];
 }
-const DEFAULT_SETTINGS: Settings = { selfName: 'skdrums', includeC: false, autoEpsilon: true, miaiModes: ['balanced'] };
+// 配布版のアプリは、自分の名前を空で始める(DEFAULT_SELF_NAME='')
+const DEFAULT_SETTINGS: Settings = { selfName: process.env.DEFAULT_SELF_NAME ?? 'skdrums', includeC: false, autoEpsilon: true, miaiModes: ['balanced'] };
 
 function readJson<T>(path: string, fallback: T): T {
   if (!existsSync(path)) return fallback;

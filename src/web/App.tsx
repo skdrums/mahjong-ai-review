@@ -145,6 +145,14 @@ export function App() {
 
   const reloadGames = useCallback(async () => setGames(await api.games()), []);
 
+  // Epsilon の準備(初回の取得)が走っている間は、進み具合を読み直す
+  const setupRunning = !!engines?.epsilon.setup?.running;
+  useEffect(() => {
+    if (!setupRunning) return;
+    const timer = setInterval(() => api.engines().then(setEngines).catch(() => {}), 1000);
+    return () => clearInterval(timer);
+  }, [setupRunning]);
+
   useEffect(() => {
     (async () => {
       const [s, r, g] = await Promise.all([api.settings(), api.reviews(), api.games()]);
@@ -593,7 +601,15 @@ export function App() {
                     <button type="button" disabled={!!running || info?.available === false} onClick={() => analyze(engine)}>
                       {running ? `${label} 解析中 ${job.status === 'queued' ? '(待ち)' : `${job.progress}%`}` : `${label}で${has ? '解析し直す' : '解析'}`}
                     </button>
-                    {info?.available === false ? <small>準備がまだ({info.reason})</small> : null}
+                    {info?.available === false ? (
+                      info.setup?.running ? <small>準備中… {info.setup.step} {info.setup.percent}%</small>
+                        : info.setup?.possible ? (
+                          <>
+                            <button type="button" onClick={() => api.setupEpsilon().then(setEngines).catch(() => {})}>Epsilon を準備する</button>
+                            <small className={info.setup.error ? 'err' : undefined}>{info.setup.error || '初回だけ。Java と重み(約 60MB)を取得します'}</small>
+                          </>
+                        ) : <small>準備がまだ({info.reason})</small>
+                    ) : null}
                     {job?.status === 'failed' ? <small className="err">{job.error}</small> : null}
                     {!running && has && job?.status !== 'failed' ? <small>済み</small> : null}
                   </div>

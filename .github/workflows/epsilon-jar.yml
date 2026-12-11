@@ -1,0 +1,65 @@
+# 配布版のアプリに同梱する、Epsilon の AI レビュアー(jar)一式を作る。
+# 作るのは Epsilon を上げる時だけ。できた zip は Actions の成果物に出るので、Releases のタグ(epsilon-reviewer-<コミット>)に置き、
+# scripts/fetch-epsilon-jar.mjs のタグとチェックサムを直す。
+# 依存の一部(作者の DJL 派生版)が GitHub Packages にあり、読み取りに認証が要るので、Actions のトークンで取る。
+name: epsilon-jar
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: Epsilon のコミット
+        default: 107d297
+  pull_request:
+    paths:
+      - .github/workflows/epsilon-jar.yml
+      - scripts/epsilon-mac.patch
+      - packaging/epsilon/**
+permissions:
+  contents: read
+  packages: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      EPSILON_REF: ${{ inputs.ref || '107d297' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - name: Epsilon のソースを取得して Mac 向けの修正を当てる
+        run: |
+          git clone -q https://github.com/KoutaChan/Epsilon.git epsilon-src
+          git -C epsilon-src checkout -q "$EPSILON_REF"
+          git -C epsilon-src apply ../scripts/epsilon-mac.patch
+      - name: ビルド(Windows・Mac・Linux の JNI をまとめて入れる)
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          cat > maven-settings.xml <<'XML'
+          <settings>
+            <servers>
+              <server><id>github</id><username>${env.GITHUB_ACTOR}</username><password>${env.GITHUB_TOKEN}</password></server>
+            </servers>
+          </settings>
+          XML
+          cd epsilon-src
+          bash ./mvnw -q -B -s ../maven-settings.xml -P windows-native,cpu-osx -pl epsilon-reviewer/backend -am -DskipTests package
+      - name: まとめる
+        run: |
+          mkdir -p out/epsilon
+          cp epsilon-src/epsilon-reviewer/backend/target/epsilon-reviewer-1.0-SNAPSHOT-all.jar out/epsilon/epsilon-reviewer.jar
+          cp epsilon-src/LICENSE out/epsilon/LICENSE
+          cp -R epsilon-src/LICENSES out/epsilon/LICENSES
+          cp scripts/epsilon-mac.patch out/epsilon/
+          sed "s/@EPSILON_REF@/$EPSILON_REF/" packaging/epsilon/SOURCE.txt > out/epsilon/SOURCE.txt
+          unzip -l out/epsilon/epsilon-reviewer.jar | grep -E "jnilib/.*/(lib)?djl_torch"
+          for os in win-x86_64 osx-aarch64 linux-x86_64; do unzip -l out/epsilon/epsilon-reviewer.jar | grep -q "jnilib/$os/" || { echo "$os の JNI が入っていません"; exit 1; }; done
+          (cd out && zip -qr "epsilon-reviewer-$EPSILON_REF.zip" epsilon && sha256sum "epsilon-reviewer-$EPSILON_REF.zip")
+      - uses: actions/upload-artifact@v4
+        with:
+          name: epsilon-reviewer
+          path: out/*.zip
+          if-no-files-found: error

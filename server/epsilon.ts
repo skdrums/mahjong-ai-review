@@ -13,15 +13,18 @@ import { gameToMjai, mjaiLines } from '../src/core/mjai';
 import type { Game } from '../src/core/types';
 
 const DIR = resolve(process.env.EPSILON_DIR || 'engines/epsilon');
+export const EPSILON_DIR = DIR;
 const PORT = Number(process.env.EPSILON_PORT || 5188);
 // レビュアーの作業用フォルダー。1 つのフォルダーは同時に 1 つのレビュアーしか使えない(確認用に別のものを立てる時は変える)
 const DATA = resolve(process.env.EPSILON_DATA_DIR || join(DIR, 'data'));
 const BASE = `http://127.0.0.1:${PORT}`;
-const JAR = join(DIR, 'src/epsilon-reviewer/backend/target/epsilon-reviewer-1.0-SNAPSHOT-all.jar');
+// 配布版のアプリは、同梱したビルド済みの jar を EPSILON_JAR で渡す
+const JAR = process.env.EPSILON_JAR ? resolve(process.env.EPSILON_JAR) : join(DIR, 'src/epsilon-reviewer/backend/target/epsilon-reviewer-1.0-SNAPSHOT-all.jar');
+export const EPSILON_JAR = JAR;
 const MODEL_ID = 'epsilon-prism';
 
 function javaPath(): string | null {
-  for (const p of [join(DIR, 'jdk/Contents/Home/bin/java'), join(DIR, 'jdk/bin/java')]) if (existsSync(p)) return p;
+  for (const p of [join(DIR, 'jdk/Contents/Home/bin/java'), join(DIR, 'jdk/bin/java'), join(DIR, 'jdk/bin/java.exe')]) if (existsSync(p)) return p;
   return null;
 }
 
@@ -35,7 +38,7 @@ function checkpoint(): { path: string; revision: string } | null {
 }
 
 export function epsilonStatus(): { available: boolean; reason?: string } {
-  if (!javaPath()) return { available: false, reason: 'JDK がありません' };
+  if (!javaPath()) return { available: false, reason: 'Java がありません' };
   if (!existsSync(JAR)) return { available: false, reason: 'レビュアーがビルドされていません' };
   if (!checkpoint()) return { available: false, reason: '重みがありません' };
   return { available: true };
@@ -107,6 +110,9 @@ export function stopEpsilon() {
 }
 process.on('exit', stopEpsilon);
 
+/** 解析の途中で Java ごと落ちた時 */
+class ServerGone extends Error {}
+
 /** Epsilon は持ち主ごとに解析を 1 本ずつしか受けないので、対戦中の問い合わせ(play)は局後の解析(main)と別の持ち主にする */
 type Owner = 'main' | 'play';
 
@@ -126,7 +132,7 @@ async function call(method: string, path: string, body?: { json?: unknown; bytes
     res = await fetch(`${BASE}${path}`, { method, headers, body: payload });
   } catch {
     // 解析の途中で Java ごと落ちた時。Mac で scripts/epsilon-mac.patch を当てずにビルドした jar だと、入力を転送する所で落ちる
-    throw new Error(`Epsilon のサーバーが応答しなくなりました。Mac の場合は bash scripts/setup-epsilon.sh をもう一度実行してください(Mac 向けの修正を当ててビルドし直します)。ログ: ${join(DIR, 'server.log')}`);
+    throw new ServerGone(`Epsilon のサーバーが応答しなくなりました。Mac の場合は bash scripts/setup-epsilon.sh をもう一度実行してください(Mac 向けの修正を当ててビルドし直します)。ログ: ${join(DIR, 'server.log')}`);
   }
   const text = await res.text();
   let data: any = null;
@@ -137,15 +143,17 @@ async function call(method: string, path: string, body?: { json?: unknown; bytes
 
 /** 半荘を Epsilon-Prism に解析させて、結果を入れた半荘を返す(全席ぶん) */
 export async function analyzeWithEpsilon(game: Game, onProgress: (percent: number) => void): Promise<Game> {
-  try {
-    return await analyzeOnce(game, onProgress);
-  } catch (e) {
-    // Mac の初回: ライブラリのフォルダーができた後に、場所を教えて起動し直すと通る
-    if (child && !startedWithLibs && nativeLibDirs().length) {
-      await restart();
-      return analyzeOnce(game, onProgress);
+  let retried = false;
+  for (;;) {
+    try {
+      return await analyzeOnce(game, onProgress);
+    } catch (e) {
+      // Mac の初回: ライブラリのフォルダーができた後に、場所を教えて起動し直すと通る
+      if (child && !startedWithLibs && nativeLibDirs().length) { await restart(); continue; }
+      // Java ごと落ちた時(Mac でまれに起きる)は、起動し直して 1 回だけやり直す
+      if (e instanceof ServerGone && !retried) { retried = true; await restart(); continue; }
+      throw e;
     }
-    throw e;
   }
 }
 

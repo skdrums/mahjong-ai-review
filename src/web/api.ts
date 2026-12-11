@@ -17,7 +17,7 @@ export interface Job {
   progress: number;
   error?: string;
 }
-export type EngineInfo = Record<Engine, { available: boolean; reason?: string }>;
+export type EngineInfo = Record<Engine, { available: boolean; reason?: string; setup?: { possible: boolean; running: boolean; step: string; percent: number; error?: string } }>;
 export interface ImportResult {
   input: string;
   ok: boolean;
@@ -80,6 +80,7 @@ export const api = {
   analyze: (id: string, engine: Engine) => call<Job>(`/api/games/${encodeURIComponent(id)}/analyze`, { method: 'POST', body: JSON.stringify({ engine }) }),
   jobs: () => call<Job[]>('/api/jobs'),
   engines: () => call<EngineInfo>('/api/engines'),
+  setupEpsilon: () => call<EngineInfo>('/api/engines/epsilon/setup', { method: 'POST' }),
   saved: () => call<SavedItem[]>('/api/saved'),
   stats: () => call<{ games: GameStats[]; models: AiModel[] }>('/api/stats'),
   settings: () => call<Settings>('/api/settings'),
