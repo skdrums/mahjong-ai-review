@@ -13,15 +13,18 @@ import { gameToMjai, mjaiLines } from '../src/core/mjai';
 import type { Game } from '../src/core/types';
 
 const DIR = resolve(process.env.EPSILON_DIR || 'engines/epsilon');
+export const EPSILON_DIR = DIR;
 const PORT = Number(process.env.EPSILON_PORT || 5188);
 // レビュアーの作業用フォルダー。1 つのフォルダーは同時に 1 つのレビュアーしか使えない(確認用に別のものを立てる時は変える)
 const DATA = resolve(process.env.EPSILON_DATA_DIR || join(DIR, 'data'));
 const BASE = `http://127.0.0.1:${PORT}`;
-const JAR = join(DIR, 'src/epsilon-reviewer/backend/target/epsilon-reviewer-1.0-SNAPSHOT-all.jar');
+// 配布版のアプリは、同梱したビルド済みの jar を EPSILON_JAR で渡す
+const JAR = process.env.EPSILON_JAR ? resolve(process.env.EPSILON_JAR) : join(DIR, 'src/epsilon-reviewer/backend/target/epsilon-reviewer-1.0-SNAPSHOT-all.jar');
+export const EPSILON_JAR = JAR;
 const MODEL_ID = 'epsilon-prism';
 
 function javaPath(): string | null {
-  for (const p of [join(DIR, 'jdk/Contents/Home/bin/java'), join(DIR, 'jdk/bin/java')]) if (existsSync(p)) return p;
+  for (const p of [join(DIR, 'jdk/Contents/Home/bin/java'), join(DIR, 'jdk/bin/java'), join(DIR, 'jdk/bin/java.exe')]) if (existsSync(p)) return p;
   return null;
 }
 
@@ -35,7 +38,7 @@ function checkpoint(): { path: string; revision: string } | null {
 }
 
 export function epsilonStatus(): { available: boolean; reason?: string } {
-  if (!javaPath()) return { available: false, reason: 'JDK がありません' };
+  if (!javaPath()) return { available: false, reason: 'Java がありません' };
   if (!existsSync(JAR)) return { available: false, reason: 'レビュアーがビルドされていません' };
   if (!checkpoint()) return { available: false, reason: '重みがありません' };
   return { available: true };

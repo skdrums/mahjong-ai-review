@@ -13,7 +13,12 @@
     "import": "tsx server/cli.ts import",
     "analyze": "tsx server/cli.ts analyze",
     "test": "vitest run",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "app:bundle": "esbuild electron/main.ts --bundle --platform=node --format=esm --external:electron --external:@kobalab/majiang-core --outfile=build/main.mjs",
+    "app:prepare": "node scripts/fetch-epsilon-jar.mjs && vite build && npm run app:bundle",
+    "app:dev": "npm run app:prepare && electron .",
+    "app:dist": "npm run app:prepare && electron-builder --publish never",
+    "smoke": "tsx scripts/smoke.mts"
   },
   "dependencies": {
     "@kobalab/majiang-core": "^1.4.1",
@@ -26,9 +31,62 @@
     "@types/react-dom": "^19.1.0",
     "@vitejs/plugin-react": "^5.0.0",
     "concurrently": "^9.1.0",
+    "electron": "^45.7.0",
+    "electron-builder": "^26.18.0",
+    "esbuild": "^0.28.2",
     "tsx": "^4.19.0",
     "typescript": "^5.7.0",
     "vite": "^7.0.0",
     "vitest": "^3.2.0"
+  },
+  "description": "天鳳の牌譜を複数の麻雀AIで復習するツール",
+  "author": "skdrums",
+  "main": "build/main.mjs",
+  "build": {
+    "appId": "com.skdrums.mahjong-ai-review",
+    "productName": "Mahjong AI Review",
+    "directories": {
+      "output": "release"
+    },
+    "files": [
+      "dist/**",
+      "build/main.mjs",
+      "package.json"
+    ],
+    "extraResources": [
+      {
+        "from": "vendor/epsilon",
+        "to": "epsilon"
+      }
+    ],
+    "artifactName": "Mahjong-AI-Review-${version}-${os}-${arch}.${ext}",
+    "mac": {
+      "target": [
+        {
+          "target": "dmg",
+          "arch": [
+            "arm64"
+          ]
+        }
+      ],
+      "category": "public.app-category.board-games",
+      "identity": "-",
+      "hardenedRuntime": false
+    },
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ]
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true
+    }
   }
 }

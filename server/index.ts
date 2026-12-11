@@ -3,12 +3,13 @@ import { createServer, type IncomingMessage, type ServerResponse } from 'node:ht
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import { extname, join, normalize, resolve } from 'node:path';
 import { MIAI_MODES } from '../src/core/miai';
+import { startEpsilonSetup } from './epsilonSetup';
 import { ENGINES, engineInfo, listJobs, startJob, type Engine } from './jobs';
 import { actPlay, createPlay, currentPlay, getPlay, nextKyoku, playView, reviewPlay, setAuto, waitPlay } from './play';
 import { DATA_DIR, getGame, getReviews, getSettings, allStats, importGames, listGames, saveReview, saveSettings, savedItems } from './store';
 
 const PORT = Number(process.env.API_PORT || 5178);
-const DIST = resolve('dist');
+const DIST = resolve(process.env.DIST_DIR || 'dist');
 const MIME: Record<string, string> = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.png': 'image/png', '.svg': 'image/svg+xml', '.json': 'application/json',
 };
@@ -58,6 +59,10 @@ async function api(req: IncomingMessage, res: ServerResponse, path: string) {
   }
   if (path === '/api/jobs' && method === 'GET') return send(res, 200, listJobs());
   if (path === '/api/engines' && method === 'GET') return send(res, 200, engineInfo());
+  if (path === '/api/engines/epsilon/setup' && method === 'POST') {
+    startEpsilonSetup().catch(() => {}); // 進み具合と失敗は /api/engines で見る
+    return send(res, 200, engineInfo());
+  }
   if (path === '/api/reviews' && method === 'GET') return send(res, 200, getReviews());
   if (path === '/api/saved' && method === 'GET') return send(res, 200, savedItems());
   if (path === '/api/stats' && method === 'GET') return send(res, 200, allStats());
@@ -110,7 +115,8 @@ function serveStatic(res: ServerResponse, path: string) {
   res.end(readFileSync(file));
 }
 
-createServer(async (req, res) => {
+/** 待ち受けを始めたら終わる(アプリの窓を開く合図) */
+export const listening = new Promise<void>((ready) => createServer(async (req, res) => {
   const path = new URL(req.url || '/', 'http://localhost').pathname;
   try {
     if (path.startsWith('/api/')) await api(req, res, path);
@@ -120,4 +126,5 @@ createServer(async (req, res) => {
   }
 }).listen(PORT, '127.0.0.1', () => {
   console.log(`mahjong-ai-review  http://127.0.0.1:${PORT}  (data: ${DATA_DIR})`);
-});
+  ready();
+}));

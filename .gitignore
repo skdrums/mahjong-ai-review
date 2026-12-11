@@ -4,3 +4,6 @@ data/
 .DS_Store
 *.log
 engines/
+build/
+release/
+vendor/

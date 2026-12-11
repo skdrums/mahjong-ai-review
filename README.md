@@ -33,6 +33,28 @@ npm run build && npm start     # http://127.0.0.1:5178
 - 反省キューは「時系列順」にチェックを入れると、優先度の段ごとではなく局と手順の順に並ぶ(段は項目の横の印で分かる)
 - キー操作は、一覧やチェックを押した後でもそのまま効く。メモを書いている間だけ効かず、`Esc` で欄を抜けると戻る
 
+## 配布版のアプリ(Mac / Windows)
+
+ターミナルを使わずに動かせる形。インストーラは Releases に置く(Mac は `.dmg`、Windows は `.exe`)。
+
+- **Mac**(Apple Silicon のみ): `.dmg` を開いて Applications へ入れる。Apple の公証を受けていないので、最初の起動は止められる。「システム設定 → プライバシーとセキュリティ」の下の方にある「このまま開く」を押す(または `xattr -dr com.apple.quarantine "/Applications/Mahjong AI Review.app"`)
+- **Windows**(64 ビット): `.exe` を実行する。署名していないので「Windows によって PC が保護されました」と出る。「詳細情報 → 実行」で進む
+- **Epsilon**: 対局を開いて右上の「Epsilon を準備する」を押すと、Java の実行環境と重み(合わせて約 60MB)を取得する(初回だけ)。最初の解析の時に、Epsilon が PyTorch(約 100MB)を取得するので少し待つ。Intel の Mac では動かない(PyTorch が対応していない)
+- データの場所: Mac は `~/Library/Application Support/Mahjong AI Review/`、Windows は `%APPDATA%\Mahjong AI Review\`(`data/` が半荘と反省の記録、`engines/` が Epsilon)。アプリを消してもここは残る
+- 同梱している Epsilon の AI レビュアー(jar)は GPL-3.0。ソースの場所・当てている修正・ライセンスは、アプリの中の `resources/epsilon/`(Mac は `Mahjong AI Review.app/Contents/Resources/epsilon/`)に入れてある
+
+作り方(開発者向け):
+
+```sh
+npm run app:dev      # 手元で Electron として動かす
+npm run app:dist     # release/ にインストーラを作る(その OS のぶん)
+npm run smoke        # まっさらな置き場所で、Epsilon の準備と 1 半荘の解析が通るか
+```
+
+- `electron/main.ts` が `server/` をそのまま読み込んで動かし、窓でその画面を開く。置き場所は環境変数(`DATA_DIR` / `EPSILON_DIR` / `EPSILON_JAR` / `DIST_DIR`)で渡す
+- 同梱する jar は `scripts/fetch-epsilon-jar.mjs` が Releases の `epsilon-reviewer-107d297` から取る(gh が要る)。Epsilon を上げる時は、`scripts/setup-epsilon.sh` でビルドした jar で同じ形の zip を作って新しいタグに置き、スクリプトのタグとチェックサムを直す
+- `v*` のタグを push すると、GitHub Actions(`.github/workflows/desktop-app.yml`)が Mac と Windows でビルドと動作確認をして、その名前の Release(下書き)に付ける
+
 ## AI ごとの準備と注意
 
 | AI | 何をするか | 範囲 | 時間の目安 |

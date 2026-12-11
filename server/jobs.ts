@@ -2,6 +2,7 @@
 // 終わったら、その時点で保存されている半荘に自分の AI の結果だけを入れる(他の AI の解析と同時に走ってもよい)。
 import { carryEngine } from '../src/core/joint';
 import { analyzeWithEpsilon, epsilonStatus } from './epsilon';
+import { epsilonSetupState } from './epsilonSetup';
 import { analyzeWithMiai } from './miai';
 import { getGame, getSettings, saveGame, selfSeatOfGame } from './store';
 import type { Game } from '../src/core/types';
@@ -29,7 +30,7 @@ export function listJobs(): Job[] {
 }
 
 export function engineInfo() {
-  return { epsilon: epsilonStatus(), miai: { available: true } };
+  return { epsilon: { ...epsilonStatus(), setup: epsilonSetupState() }, miai: { available: true } };
 }
 
 export function startJob(gameId: string, engine: Engine): Job {
