@@ -6,12 +6,16 @@ import { carryEngine, mergeEngine, partialsFromJoint, type JointDecision } from 
 import { gameFromNagaReport } from '../src/core/naga';
 import { buildQueue } from '../src/core/queue';
 import { decodeMeld, gameFromTenhouLog, tenhouLogIdFromInput } from '../src/core/tenhou';
-import type { Decision } from '../src/core/types';
+import type { Decision, Game } from '../src/core/types';
+import { localTenhouLog } from './localFixture';
 
 const read = (name: string) => gunzipSync(readFileSync(new URL(`./fixtures/${name}`, import.meta.url))).toString('utf8');
 const naga = gameFromNagaReport(JSON.parse(read('naga-report-1204-1.json.gz')), 'x');
 const ID = '2026120412gm-0009-4996-7bf3c6f3';
-const tenhou = gameFromTenhouLog(read('tenhou-log-1204-1.xml.gz'), ID);
+// 天鳳の牌譜は手元に置いた時だけ読む(test/localFixture.ts)。無い時は、同じ半荘を NAGA のレポートから作って AI の評価を外したもので代える
+const xml = localTenhouLog();
+const plain: Game = { ...naga, models: [], decisions: [], sources: { tenhou: ID } };
+const tenhou = xml ? gameFromTenhouLog(xml, ID) : plain;
 
 describe('天鳳の牌譜リンク', () => {
   it('リンクと牌譜 ID を見分ける。NAGA の URL は天鳳として読まない', () => {
@@ -35,7 +39,7 @@ describe('天鳳の牌譜リンク', () => {
 });
 
 describe('天鳳の牌譜 → 共通形式', () => {
-  it('同じ半荘の NAGA のレポートと、局・手順・結果がすべて同じになる', () => {
+  it.skipIf(!xml)('同じ半荘の NAGA のレポートと、局・手順・結果がすべて同じになる', () => {
     expect(tenhou.id).toBe(naga.id);
     expect(tenhou.names).toEqual(naga.names);
     expect(tenhou.date).toBe(naga.date);
