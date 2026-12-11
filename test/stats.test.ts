@@ -6,10 +6,11 @@ import { shantenOf } from '../src/core/shanten';
 import { BASE_METRICS, allMetrics, columnsOf, formatMetric, metricValue, modelKey, seatStats, tendencies, totalColumns, type GameStats } from '../src/core/stats';
 import { gameFromTenhouLog } from '../src/core/tenhou';
 import { idx34 } from '../src/core/tiles';
+import { localTenhouLog } from './localFixture';
 
 const read = (name: string) => gunzipSync(readFileSync(new URL(`./fixtures/${name}`, import.meta.url))).toString('utf8');
 const naga = gameFromNagaReport(JSON.parse(read('naga-report-1204-1.json.gz')), 'x');
-const tenhou = gameFromTenhouLog(read('tenhou-log-1204-1.xml.gz'), naga.id);
+const xml = localTenhouLog();
 const S = seatStats(naga);
 const me = S[2];
 const hand = (tiles: string) => { const c = new Array(34).fill(0); for (const t of tiles.split(' ')) c[idx34(t)]++; return c; };
@@ -47,8 +48,8 @@ describe('回数(スプシ「NAGA対戦管理」の対局データと同じ値�
     expect(v('ウロボロス', 'nr')).toBeCloseTo(23.4115, 3);
   });
 
-  it('天鳳の牌譜から作っても、卓の回数は同じ(AI の分だけ無い)', () => {
-    const T = seatStats(tenhou);
+  it.skipIf(!xml)('天鳳の牌譜から作っても、卓の回数は同じ(AI の分だけ無い。牌譜は手元に置いた時だけ)', () => {
+    const T = seatStats(gameFromTenhouLog(xml!, naga.id));
     for (let seat = 0; seat < 4; seat++) {
       const base = Object.fromEntries(Object.entries(S[seat]).filter(([k]) => !k.startsWith('M|')));
       expect(T[seat]).toEqual(base);

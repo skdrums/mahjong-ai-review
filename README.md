@@ -151,6 +151,7 @@ src/core/   画面にもサーバーにも依存しない部分
 server/     保存(JSON ファイル)・取り込み・API・解析のジョブ(epsilon.ts / miai.ts / jobs.ts)・対戦(play.ts)
 src/web/    画面(React)。牌画像は ramu の classic 配色
 test/       NAGA の実レポート 1 件で、スプシ「NAGA対戦管理」の値と一致することを確認
+            天鳳の牌譜はリポジトリに置かない(再配布できないため)。test/fixtures/local/ に置いた時だけ、牌譜を読むテストが走る(test/localFixture.ts)
 ```
 
 AI を足す時は、その AI の出力を `JointDecision`(局面ごとの全選択肢の確率)にするアダプタを `src/core/` に足し、`mergeEngine` で半荘に入れる。キューと画面はモデルの数に合わせて動く(色は AI ごとに色み、同じ AI の中は濃淡 3 段)。
