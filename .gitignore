@@ -7,3 +7,6 @@ engines/
 build/
 release/
 vendor/
+
+# 天鳳の牌譜(再配布できないので置かない。test/localFixture.ts)
+test/fixtures/local/
