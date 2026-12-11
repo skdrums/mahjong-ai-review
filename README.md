@@ -192,6 +192,40 @@ test/       NAGA の実レポート 1 件で、スプシ「NAGA対戦管理」�
 
 AI を足す時は、その AI の出力を `JointDecision`(局面ごとの全選択肢の確率)にするアダプタを `src/core/` に足し、`mergeEngine` で半荘に入れる。キューと画面はモデルの数に合わせて動く(色は AI ごとに色み、同じ AI の中は濃淡 3 段)。
 
+## ライセンス
+
+[GNU General Public License v3.0](LICENSE)。
+
+配布版のアプリに入っている他のソフトウェア:
+
+| もの | ライセンス | 場所 |
+|---|---|---|
+| Epsilon の AI レビュアー(jar。Mac 向けの修正を当ててビルドしたもの) | GPL-3.0(中の第三者のものは同梱の `LICENSES/`) | [KoutaChan/Epsilon](https://github.com/KoutaChan/Epsilon)。アプリの中の `resources/epsilon/` にソースの場所と修正を入れてある |
+| Epsilon-Prism の重み(初回に取得) | MIT | 同上の Releases |
+| [@kobalab/majiang-core](https://github.com/kobalab/majiang-core) | MIT | 対戦の合法手・役・点数 |
+| Electron / React | MIT | アプリの枠・画面 |
+| Java の実行環境(Eclipse Temurin。初回に取得) | GPL-2.0 with Classpath Exception | [adoptium.net](https://adoptium.net) |
+
+## Code signing policy
+
+Windows 版のインストーラとアプリは、次の形で署名する(SignPath の審査が通ってから。それまでは署名なし)。
+
+Free code signing provided by [SignPath.io](https://about.signpath.io), certificate by [SignPath Foundation](https://signpath.org).
+
+- Committers and reviewers: [skdrums](https://github.com/skdrums)
+- Approvers: [skdrums](https://github.com/skdrums)
+- 署名するのは、このリポジトリのソースから GitHub Actions(`.github/workflows/desktop-app.yml`)がビルドしたものだけ
+
+### Privacy policy
+
+This program will not transfer any information to other networked systems unless specifically requested by the user or the person installing or operating it.
+
+利用者が操作した時にだけ、次の通信をする。利用状況の収集や自動の送信はしない。
+
+- 牌譜・解析結果の取り込み(貼った URL の先: 天鳳 / NAGA / 極雀)
+- 「miaiで解析」を押した時: 手順(プレイヤー名は含めない)を miai(riichi.miai.moe)に送る。送った内容は miai 側に残る([miai のプライバシーポリシー](https://miai.moe/privacy))
+- 「Epsilon を準備する」を押した時と最初の解析の時: Java の実行環境(adoptium.net)、重み(GitHub)、PyTorch(pytorch.org)を取得する
+
 ## これから
 
 - 原因タグ別の集計と、スプシ「NAGA対戦管理」への反映
