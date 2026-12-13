@@ -207,6 +207,8 @@ textarea, input:not([type='checkbox']) {
 .vs { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
 .vs .arrow { color: var(--muted); }
 .vs .actionText { font-size: 12px; }
+/* AI の解析を隠している間、一覧の AI の推奨の代わりに置く */
+.aiHidden { color: var(--muted); font-weight: 600; padding: 0 6px; }
 .loss { text-align: right; font-variant-numeric: tabular-nums; color: var(--muted); font-size: 11px; }
 .mark { color: var(--teal); font-weight: 700; }
 
