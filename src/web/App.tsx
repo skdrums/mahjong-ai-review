@@ -26,7 +26,7 @@ function isTyping(target: EventTarget | null): boolean {
 }
 
 /** 盤面のキーとして扱うキー */
-const VIEWER_KEYS = new Set(['ArrowRight', 'ArrowLeft', ' ', 'w', 's', 'a', 'd', 'Backspace', 'Delete', 'Enter', 'c']);
+const VIEWER_KEYS = new Set(['ArrowRight', 'ArrowLeft', ' ', 'w', 's', 'a', 'd', 'Backspace', 'Delete', 'Enter', 'c', 'h']);
 
 // 最後にフォーカスを動かしたのが Tab か(マウスで押した後に残っているだけのフォーカスと見分ける)。
 // :focus-visible は、マウスで押したボタンでもキーを押した瞬間に当たるようになるので、ここでは使えない
@@ -137,6 +137,10 @@ export function App() {
   const [onlyKyoku, setOnlyKyoku] = useState<number | null>(null);
   const [playKyoku, setPlayKyoku] = useState(0);
   const [markTsumogiri, setMarkTsumogiri] = useStored('markTsumogiri', true);
+  // AI の解析(手牌の上のゲージ、選択肢の表、一覧の AI の推奨)を見せるか。off にすると、自分で考えてから答えを見られる
+  const [showAi, setShowAi] = useStored('showAi', true);
+  const showAiRef = useRef(showAi);
+  showAiRef.current = showAi;
   const [tab, setTab] = useState<'queue' | 'diverge'>('queue');
   const [divergeAll, setDivergeAll] = useState(false); // AI 同士の違いに他家の判断も含める
   const [importText, setImportText] = useState('');
@@ -318,11 +322,13 @@ export function App() {
           break;
         // PAIFUL に無いキー: チェックして次へ
         case 'c': if (tab === 'queue') checkAndNext(); break;
+        // PAIFUL に無いキー: AI の解析を出す・隠す
+        case 'h': setShowAi(!showAiRef.current); break;
       }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [step, stepJun, stepKyoku, stepItem, checkAndNext, tab, view, game]);
+  }, [step, stepJun, stepKyoku, stepItem, checkAndNext, setShowAi, tab, view, game]);
 
   // Space の再生: 1 秒ごとに 1 手進める。半荘の最後まで行ったら止まる
   useEffect(() => {
@@ -508,6 +514,7 @@ export function App() {
           <p>A D 前・次の反省項目</p>
           <p>Delete Enter 前・次の局</p>
           <p>C チェックして次へ</p>
+          <p>H AIの解析を出す・隠す</p>
         </section>
       </aside>
 
@@ -536,13 +543,14 @@ export function App() {
               <button type="button" onClick={() => step(1)}>▶</button>
               <button type="button" onClick={() => stepKyoku(1)}>次の局 ▶▶</button>
               <label className="check inline"><input type="checkbox" checked={markTsumogiri} onChange={(e) => setMarkTsumogiri(e.target.checked)} />ツモ切りに色</label>
+              <label className="check inline" title="AI の解析(ゲージ・選択肢の表・一覧の推奨)を出す・隠す(H キー)"><input type="checkbox" checked={showAi} onChange={(e) => setShowAi(e.target.checked)} />AIの解析</label>
               <span className="legend">
-                {game.models.map((m) => (
+                {showAi ? game.models.map((m) => (
                   <span key={m.id}>
                     <span className={`dot ${toneClass(m, game.models)}`} />
                     {m.label}
                   </span>
-                ))}
+                )) : null}
               </span>
               {game.sources.naga ? (
                 <a href={nagaViewerUrl(game.sources.naga)} target="_blank" rel="noreferrer">NAGAで開く</a>
@@ -552,12 +560,13 @@ export function App() {
               ) : null}
               {game.sources.play ? null : <a href={tenhouViewerUrl(game.id, selfSeat)} target="_blank" rel="noreferrer">天鳳で開く</a>}
             </div>
-            <BoardView game={game} kyokuIndex={pos.k} eventIndex={pos.e} viewpoint={viewpoint} dahai={dahaiHere} models={game.models} onViewpoint={setViewpoint} markTsumogiri={markTsumogiri} />
+            <BoardView game={game} kyokuIndex={pos.k} eventIndex={pos.e} viewpoint={viewpoint} dahai={dahaiHere} models={showAi ? game.models : []} onViewpoint={setViewpoint} markTsumogiri={markTsumogiri} />
             <div className="details">
-              {here.map((d) => (
+              {showAi ? here.map((d) => (
                 <DecisionDetail key={d.id} d={d} models={game.models} />
-              ))}
-              {!here.length ? <p className="hint">この局面に手前の席の判断はありません。</p> : null}
+              )) : null}
+              {!here.length ? <p className="hint">この局面に手前の席の判断はありません。</p>
+                : !showAi ? <p className="hint">AI の解析を隠しています(「AIの解析」か H キーで出せます)。</p> : null}
             </div>
           </main>
 
@@ -631,7 +640,7 @@ export function App() {
                             <small>{junOf(k, d)}巡目 ・ {KIND_LABEL[d.kind]}{d.seat !== selfSeat ? ` ・ ${game.names[d.seat]}` : ''}</small>
                           </span>
                           <span className="picks">
-                            {it.picks.map((p) => (
+                            {!showAi ? <span className="aiHidden">?</span> : it.picks.map((p) => (
                               <span key={p.action} className="pick">
                                 <span className="dots">
                                   {p.models.map((id) => {
@@ -683,9 +692,9 @@ export function App() {
                               <span className="vs">
                                 <ActionView d={d} action={d.actual} />
                                 <span className="arrow">→</span>
-                                {bests.map((a) => (
+                                {showAi ? bests.map((a) => (
                                   <ActionView key={a} d={d} action={a} />
-                                ))}
+                                )) : <span className="aiHidden">?</span>}
                               </span>
                               <span className="loss">{pct(it.loss)}</span>
                               <span className="mark">{reviews[reviewKey(game.id, d.id)]?.gap ? '★' : ''}{isDone(it) ? '✓' : ''}</span>

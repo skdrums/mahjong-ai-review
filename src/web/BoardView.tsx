@@ -13,6 +13,7 @@ interface Props {
   viewpoint: number;
   /** 今の局面での手前の席の打牌判断(あれば手牌の上にゲージを出す) */
   dahai: Decision | null;
+  /** ゲージを出す AI。空ならゲージを出さない(AI の解析を隠している時) */
   models: AiModel[];
   onViewpoint: (seat: number) => void;
   /** 対戦用: 手前の席の手牌を押して切る。canDiscard が false の牌は暗くして押せない */
@@ -152,7 +153,7 @@ export function BoardView({ game, kyokuIndex, eventIndex, viewpoint, dahai, mode
                       className={`slot${isSelf && liftIndex === i ? ' lift' : ''}${isSelf && play ? (can ? ' can' : ' cannot') : ''}${gap === i ? ' gone' : ''}`}
                       onClick={can ? () => play!.onDiscard(pai, false) : undefined}
                     >
-                      {isSelf && dahai ? <Gauge pai={pai} dahai={dahai} models={models} /> : null}
+                      {isSelf && dahai && models.length ? <Gauge pai={pai} dahai={dahai} models={models} /> : null}
                       <Tile pai={pai} />
                     </span>
                   );
@@ -162,7 +163,7 @@ export function BoardView({ game, kyokuIndex, eventIndex, viewpoint, dahai, mode
                     className={`slot tsumo${isSelf && liftIndex === hand.length ? ' lift' : ''}${isSelf && play ? (play.canDiscard(tsumo, true) ? ' can' : ' cannot') : ''}`}
                     onClick={isSelf && play && play.canDiscard(tsumo, true) ? () => play.onDiscard(tsumo, true) : undefined}
                   >
-                    {isSelf && dahai ? <Gauge pai={tsumo} dahai={dahai} models={models} /> : null}
+                    {isSelf && dahai && models.length ? <Gauge pai={tsumo} dahai={dahai} models={models} /> : null}
                     <Tile pai={tsumo} />
                   </span>
                 ) : null}
