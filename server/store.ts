@@ -6,10 +6,13 @@ import { carryEngine, extractEngine, mergeEngine } from '../src/core/joint';
 import { gokujanMatchesGame, gokujanModelId, gokujanTaskIdFromInput, partialsFromGokujanReview } from '../src/core/gokujan';
 import { MIAI_MODES, type MiaiMode } from '../src/core/miai';
 import { gameFromNagaReport, nagaReportIdFromUrl, nagaReportUrl } from '../src/core/naga';
+import { paifulGameId, paifulRefFromInput } from '../src/core/paiful';
+import { gameFromPaifulPaifu } from '../src/core/paifulPaifu';
 import { gameFromTenhouLog, tenhouLogIdFromInput, tenhouLogUrl } from '../src/core/tenhou';
 import { buildQueue, queueProgress, selfSeatOf } from '../src/core/queue';
 import { junOf, seatStats, type GameStats } from '../src/core/stats';
 import { fetchGokujanReview } from './gokujan';
+import { fetchPaifulPaifu } from './paiful';
 import type { AiModel, Game, GameSummary, Review, ReviewMap, SavedItem } from '../src/core/types';
 
 export const DATA_DIR = resolve(process.env.DATA_DIR || 'data');
@@ -82,7 +85,9 @@ export function selfSeatOfGame(game: Game): number {
 
 export function summarize(game: Game, settings: Settings, reviews: ReviewMap): GameSummary {
   const selfSeat = selfSeatOf(game.names, settings.selfName);
-  const items = buildQueue(game, { seat: selfSeat, includeC: settings.includeC });
+  // PAIFUL の牌譜(自分の対局ではない)は、4 人ぶんの反省項目を数える(画面では手前の席の人のものが出る)
+  const seats = game.sources.paiful ? [0, 1, 2, 3] : [selfSeat];
+  const items = seats.flatMap((seat) => buildQueue(game, { seat, includeC: settings.includeC }));
   const order = [0, 1, 2, 3].sort((p, q) => game.points[q] - game.points[p] || game.finalScores[q] - game.finalScores[p] || p - q);
   return {
     id: game.id,
@@ -94,6 +99,7 @@ export function summarize(game: Game, settings: Settings, reviews: ReviewMap): G
     kyokuCount: game.kyokus.length,
     models: game.models,
     queue: queueProgress(game, items, reviews),
+    ...(game.title ? { title: game.title } : {}),
   };
 }
 
@@ -145,8 +151,8 @@ export function allStats(): { games: GameStats[]; models: AiModel[] } {
     let c = statsCache.get(f);
     if (!c || c.stamp !== stamp) {
       const game = readJson<Game>(path, null as never);
-      // AI と打った対戦は、天鳳の成績と混ざらないよう統計に入れない
-      c = { stamp, names: game.names, date: game.date, seats: seatStats(game), models: game.models, play: !!game.sources?.play };
+      // AI と打った対戦と、PAIFUL の牌譜(自分の対局ではない)は、天鳳の成績と混ざらないよう統計に入れない
+      c = { stamp, names: game.names, date: game.date, seats: seatStats(game), models: game.models, play: !!(game.sources?.play || game.sources?.paiful) };
       statsCache.set(f, c);
     }
     if (c.play) continue;
@@ -202,7 +208,24 @@ async function importGokujan(taskId: string): Promise<string> {
 }
 
 /**
- * 取り込み。1 件ごとに、天鳳の牌譜リンク(または牌譜 ID)か、NAGA の解析レポートの URL(または ID)か、極雀の検討ページのリンクかを見分ける。
+ * PAIFUL の牌譜(JSON)を取り込む。リンクから取った時は ref に試合 ID とファイル名を渡す。
+ * ファイルから取り込んだ時は、ファイル名が PAIFUL の付け方({日時}-{試合ID}.json)なら、それを牌譜ビューアへのリンクに使う。
+ * もう取り込んである試合は、そのまま残す(入れてあった AI の結果と反省の記録を消さない)
+ */
+export function importPaifulDoc(doc: unknown, ref: { gameId?: string; fileName?: string } = {}): { gameId: string; existing: boolean } {
+  const docId = String((doc as { id?: unknown } | null)?.id || '');
+  const gameId = ref.gameId || docId;
+  const fileName = ref.fileName && (ref.gameId || (docId && ref.fileName.includes(docId) && /^\d{12}-.+\.json$/.test(ref.fileName))) ? ref.fileName : undefined;
+  const game = gameFromPaifulPaifu(doc, { gameId, fileName });
+  if (getGame(game.id)) return { gameId: game.id, existing: true };
+  saveGame(game);
+  return { gameId: game.id, existing: false };
+}
+
+/**
+ * 取り込み。1 件ごとに、天鳳の牌譜リンク(または牌譜 ID)か、NAGA の解析レポートの URL(または ID)か、極雀の検討ページのリンクか、
+ * PAIFUL の牌譜ビューアのリンクかを見分ける。
+ *   - PAIFUL: 牌譜を取って、手順だけの半荘を作る(AI の評価は無し)。もう取り込んである試合は、そのまま残す
  *   - 天鳳: 手順だけの半荘を作る(AI の評価は無し)。もう取り込んである半荘は、そのまま残す
  *   - NAGA: 同じ牌譜は上書きする(反省の記録と他の AI の結果は残る)
  *   - 極雀: 取り込み済みの同じ対局に評価を足す。一緒に貼った牌譜が先に入るよう、最後に回す
@@ -219,6 +242,13 @@ export async function importGames(inputs: string[]): Promise<ImportResult[]> {
         out[at] = { input, ok: true, gameId: await importGokujan(taskId), existing: true };
         continue;
       }
+      const paiful = paifulRefFromInput(input);
+      if (paiful) {
+        const id = paifulGameId(paiful.gameId);
+        if (getGame(id)) { out[at] = { input, ok: true, gameId: id, existing: true }; continue; }
+        out[at] = { input, ok: true, ...importPaifulDoc(await fetchPaifulPaifu(paiful), paiful) };
+        continue;
+      }
       const logId = tenhouLogIdFromInput(input);
       if (logId) {
         if (getGame(logId)) { out[at] = { input, ok: true, gameId: logId, existing: true }; continue; }
@@ -227,7 +257,7 @@ export async function importGames(inputs: string[]): Promise<ImportResult[]> {
         continue;
       }
       const reportId = nagaReportIdFromUrl(input);
-      if (!reportId) throw new Error('天鳳の牌譜リンクでも、NAGA の解析レポートの URL でも、極雀の検討ページのリンクでもありません');
+      if (!reportId) throw new Error('天鳳の牌譜リンクでも、NAGA の解析レポートの URL でも、極雀の検討ページのリンクでも、PAIFUL の牌譜のリンクでもありません');
       let game = gameFromNagaReport(await fetchNagaReport(reportId), reportId);
       // 取り込み直しでも、他の AI の解析結果は残す
       const old = getGame(game.id);

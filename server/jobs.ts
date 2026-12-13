@@ -17,6 +17,8 @@ export interface Job {
   status: 'queued' | 'running' | 'done' | 'failed';
   progress: number;
   error?: string;
+  /** 失敗ではない知らせ(一部の局だけ解析できなかった、など) */
+  note?: string;
   startedAt: string;
   finishedAt?: string;
 }
@@ -37,7 +39,10 @@ export function startJob(gameId: string, engine: Engine): Job {
   const id = `${gameId}:${engine}`;
   const running = jobs.get(id);
   if (running && (running.status === 'running' || running.status === 'queued')) return running;
-  if (!getGame(gameId)) throw new Error('対局がありません');
+  const target = getGame(gameId);
+  if (!target) throw new Error('対局がありません');
+  // miai は局面を外のサーバーに送って、送った内容が残る。PAIFUL の牌譜は外に出さない
+  if (engine === 'miai' && target.sources.paiful) throw new Error('PAIFUL の牌譜は miai では解析しません(局面を外部のサーバーに送るため)');
   if (engine === 'epsilon') {
     const st = epsilonStatus();
     if (!st.available) throw new Error(`Epsilon を使う準備ができていません(${st.reason})。scripts/setup-epsilon.sh を実行してください`);
@@ -51,7 +56,7 @@ export function startJob(gameId: string, engine: Engine): Job {
       if (!game) throw new Error('対局がありません');
       const onProgress = (p: number) => { job.progress = Math.max(job.progress, Math.min(99, p)); };
       const analyzed = engine === 'epsilon'
-        ? await analyzeWithEpsilon(game, onProgress)
+        ? await analyzeWithEpsilon(game, onProgress, (note) => { job.note = note; })
         : await analyzeWithMiai(game, selfSeatOfGame(game), getSettings().miaiModes, onProgress);
       const latest = getGame(gameId);
       if (latest) saveGame(carryEngine(latest, analyzed, engine));

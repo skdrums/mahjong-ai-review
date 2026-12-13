@@ -3,6 +3,7 @@ import { junTarget, nextStop } from '../core/board';
 import { buildDivergences, type DivergenceItem } from '../core/divergence';
 import { gokujanReviewUrl } from '../core/gokujan';
 import { nagaViewerUrl } from '../core/naga';
+import { paifulViewerUrl } from '../core/paiful';
 import { tenhouViewerUrl } from '../core/tenhou';
 import { TIERS, TIER_LABEL, buildQueue, reviewKey, selfSeatOf, type QueueItem } from '../core/queue';
 import { CAUSE_TAGS, type AiModel, type Decision, type Game, type GameSummary, type Review, type ReviewMap } from '../core/types';
@@ -12,7 +13,7 @@ import { useStored } from './useStored';
 import { SavedView } from './SavedView';
 import { StatsView } from './StatsView';
 import { Tile } from './Tile';
-import { api, type Engine, type EngineInfo, type Job, type Settings } from './api';
+import { api, type Engine, type EngineInfo, type Job, type PaifulStatus, type Settings } from './api';
 import { MIAI_MODES, MIAI_MODE_LABEL } from '../core/miai';
 import { KIND_LABEL, VERDICT_LABEL, actionLabel, junOf, kyokuLabel, pct, toneClass } from './labels';
 
@@ -146,6 +147,8 @@ export function App() {
   const [importText, setImportText] = useState('');
   const [message, setMessage] = useState('');
   const [busy, setBusy] = useState(false);
+  const [paiful, setPaiful] = useState<PaifulStatus | null>(null);
+  const [paifulMessage, setPaifulMessage] = useState('');
 
   const reloadGames = useCallback(async () => setGames(await api.games()), []);
 
@@ -162,6 +165,7 @@ export function App() {
       const [s, r, g] = await Promise.all([api.settings(), api.reviews(), api.games()]);
       api.engines().then(setEngines).catch(() => {});
       api.jobs().then(setJobs).catch(() => {});
+      api.paiful().then(setPaiful).catch(() => {});
       setSettings(s);
       setReviews(r);
       setGames(g);
@@ -172,7 +176,8 @@ export function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const selfSeat = game ? selfSeatOf(game.names, settings.selfName) : 0;
+  // PAIFUL の牌譜は自分の対局ではないので、手前に置いた席の人を「自分」として反省キューを出す(W / S や名前札で替えられる)
+  const selfSeat = game ? (game.sources.paiful ? viewpoint : selfSeatOf(game.names, settings.selfName)) : 0;
   const fullQueue = useMemo(() => (game ? buildQueue(game, { seat: selfSeat, includeC: settings.includeC }) : []), [game, selfSeat, settings.includeC]);
   const queue = useMemo(() => (onlyKyoku == null ? fullQueue : fullQueue.filter((it) => it.decision.kyoku === onlyKyoku)), [fullQueue, onlyKyoku]);
   const isDone = useCallback((it: QueueItem) => !!(game && reviews[reviewKey(game.id, it.decision.id)]?.checked), [game, reviews]);
@@ -414,6 +419,41 @@ export function App() {
     }
   }
 
+  /** PAIFUL の牌譜のファイル(JSON)を取り込む */
+  async function importFile(file: File) {
+    setBusy(true);
+    setMessage('');
+    try {
+      let doc: unknown;
+      try {
+        doc = JSON.parse(await file.text());
+      } catch {
+        throw new Error('JSON として読めないファイルです');
+      }
+      const r = await api.importPaifulFile(file.name, doc);
+      if (!r.ok) throw new Error(`取り込めませんでした: ${r.error}`);
+      setMessage(r.existing ? 'もう取り込んである試合です' : '1件を取り込みました');
+      await reloadGames();
+      api.jobs().then(setJobs).catch(() => {});
+      if (r.gameId) await openGame(r.gameId);
+    } catch (e) {
+      setMessage(String(e instanceof Error ? e.message : e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function paifulLogin(form: HTMLFormElement) {
+    const data = new FormData(form);
+    setPaifulMessage('');
+    try {
+      setPaiful(await api.paifulLogin(String(data.get('email') || ''), String(data.get('password') || '')));
+      form.reset();
+    } catch (e) {
+      setPaifulMessage(String(e instanceof Error ? e.message : e));
+    }
+  }
+
   async function changeSettings(patch: Partial<Settings>) {
     const s = await api.saveSettings(patch);
     setSettings(s);
@@ -460,22 +500,26 @@ export function App() {
               <li key={g.id}>
                 <button type="button" className={game?.id === g.id ? 'on' : ''} onClick={() => openGame(g.id)}>
                   <span className="date">{g.date}時</span>
-                  <span className="rank">{g.rank}位 {g.finalScores[g.selfSeat].toLocaleString()}</span>
+                  {g.title ? <span className="rank title" title={g.title}>{g.title}</span> : <span className="rank">{g.rank}位 {g.finalScores[g.selfSeat].toLocaleString()}</span>}
                   <span className={`prog${g.queue.total && g.queue.done >= g.queue.total ? ' done' : ''}`}>
                     {g.queue.done}/{g.queue.total}
                   </span>
                 </button>
               </li>
             ))}
-            {!games.length ? <li className="empty">まだ対局がありません。下に天鳳の牌譜リンクか NAGA の解析レポートの URL を貼ってください。</li> : null}
+            {!games.length ? <li className="empty">まだ対局がありません。下に天鳳の牌譜リンク、NAGA の解析レポートの URL、PAIFUL の牌譜のリンクのどれかを貼ってください。</li> : null}
           </ul>
         </section>
         <section>
           <h2>取り込み</h2>
-          <textarea value={importText} onChange={(e) => setImportText(e.target.value)} placeholder="天鳳の牌譜リンク、NAGA の解析レポートの URL、極雀の検討ページのリンク(改行で複数)" rows={3} />
+          <textarea value={importText} onChange={(e) => setImportText(e.target.value)} placeholder="天鳳の牌譜リンク、NAGA の解析レポートの URL、極雀の検討ページのリンク、PAIFUL の牌譜のリンク(改行で複数)" rows={3} />
           <button type="button" className="primary" onClick={doImport} disabled={busy || !importText.trim()}>
             {busy ? '取り込み中…' : '取り込む'}
           </button>
+          <label className={`fileImport${busy ? ' disabled' : ''}`}>
+            PAIFUL の牌譜ファイルを取り込む
+            <input type="file" accept=".json,application/json" disabled={busy} onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) importFile(f); }} />
+          </label>
           {message ? <p className="message">{message}</p> : null}
         </section>
         <section>
@@ -506,6 +550,25 @@ export function App() {
             ))}
           </div>
         </section>
+        {paiful?.configured ? (
+          <section>
+            <h2>PAIFUL</h2>
+            {paiful.email ? (
+              <p className="paifulUser">
+                {paiful.email} でログイン中
+                <button type="button" onClick={() => api.paifulLogout().then(setPaiful).catch(() => {})}>ログアウト</button>
+              </p>
+            ) : (
+              <form className="paifulLogin" onSubmit={(e) => { e.preventDefault(); paifulLogin(e.currentTarget); }}>
+                <p className="hint">牌譜のリンクを取り込むには、PAIFUL の会員のログインが要ります。パスワードは保存しません。</p>
+                <input name="email" type="email" placeholder="メールアドレス" autoComplete="username" required />
+                <input name="password" type="password" placeholder="パスワード" autoComplete="current-password" required />
+                <button type="submit">ログイン</button>
+              </form>
+            )}
+            {paifulMessage ? <p className="message">{paifulMessage}</p> : null}
+          </section>
+        ) : null}
         <section className="keys">
           <h2>キー操作</h2>
           <p>← → 1手 / Shift+← → 1巡</p>
@@ -558,7 +621,10 @@ export function App() {
               {game.sources.gokujan ? (
                 <a href={gokujanReviewUrl(game.sources.gokujan)} target="_blank" rel="noreferrer">極雀で開く</a>
               ) : null}
-              {game.sources.play ? null : <a href={tenhouViewerUrl(game.id, selfSeat)} target="_blank" rel="noreferrer">天鳳で開く</a>}
+              {game.sources.paiful && paifulViewerUrl(game.sources.paiful) ? (
+                <a href={paifulViewerUrl(game.sources.paiful)!} target="_blank" rel="noreferrer">PAIFULで開く</a>
+              ) : null}
+              {game.sources.play || game.sources.paiful ? null : <a href={tenhouViewerUrl(game.id, selfSeat)} target="_blank" rel="noreferrer">天鳳で開く</a>}
             </div>
             <BoardView game={game} kyokuIndex={pos.k} eventIndex={pos.e} viewpoint={viewpoint} dahai={dahaiHere} models={showAi ? game.models : []} onViewpoint={setViewpoint} markTsumogiri={markTsumogiri} />
             <div className="details">
@@ -599,7 +665,8 @@ export function App() {
               )}
             </div>
             <div className="engines">
-              {(['epsilon', 'miai'] as Engine[]).map((engine) => {
+              {/* miai は局面を外のサーバーに送るので、PAIFUL の牌譜には出さない */}
+              {((game.sources.paiful ? ['epsilon'] : ['epsilon', 'miai']) as Engine[]).map((engine) => {
                 const job = jobs.find((j) => j.id === `${game.id}:${engine}`);
                 const has = game.models.some((m) => m.engine === engine);
                 const info = engines?.[engine];
@@ -620,6 +687,7 @@ export function App() {
                         ) : <small>準備がまだ({info.reason})</small>
                     ) : null}
                     {job?.status === 'failed' ? <small className="err">{job.error}</small> : null}
+                    {job?.status === 'done' && job.note ? <small className="err">{job.note}</small> : null}
                     {!running && has && job?.status !== 'failed' ? <small>済み</small> : null}
                   </div>
                 );

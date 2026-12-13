@@ -16,6 +16,13 @@ export interface Job {
   status: 'queued' | 'running' | 'done' | 'failed';
   progress: number;
   error?: string;
+  /** 失敗ではない知らせ(一部の局だけ解析できなかった、など) */
+  note?: string;
+}
+/** PAIFUL の接続先が設定されているかと、ログイン中のメールアドレス */
+export interface PaifulStatus {
+  configured: boolean;
+  email: string | null;
 }
 export type EngineInfo = Record<Engine, { available: boolean; reason?: string; setup?: { possible: boolean; running: boolean; step: string; percent: number; error?: string } }>;
 export interface ImportResult {
@@ -75,6 +82,10 @@ export const api = {
   games: () => call<GameSummary[]>('/api/games'),
   game: (id: string) => call<Game>(`/api/games/${encodeURIComponent(id)}`),
   importGames: (urls: string[]) => call<ImportResult[]>('/api/import', { method: 'POST', body: JSON.stringify({ urls }) }),
+  importPaifulFile: (name: string, doc: unknown) => call<ImportResult>('/api/import/paiful-file', { method: 'POST', body: JSON.stringify({ name, doc }) }),
+  paiful: () => call<PaifulStatus>('/api/paiful'),
+  paifulLogin: (email: string, password: string) => call<PaifulStatus>('/api/paiful/login', { method: 'POST', body: JSON.stringify({ email, password }) }),
+  paifulLogout: () => call<PaifulStatus>('/api/paiful/logout', { method: 'POST' }),
   reviews: () => call<ReviewMap>('/api/reviews'),
   saveReview: (key: string, review: Review) => call<Review>('/api/reviews', { method: 'PUT', body: JSON.stringify({ key, review }) }),
   analyze: (id: string, engine: Engine) => call<Job>(`/api/games/${encodeURIComponent(id)}/analyze`, { method: 'POST', body: JSON.stringify({ engine }) }),

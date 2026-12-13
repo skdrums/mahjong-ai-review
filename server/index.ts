@@ -6,7 +6,8 @@ import { MIAI_MODES } from '../src/core/miai';
 import { startEpsilonSetup } from './epsilonSetup';
 import { ENGINES, engineInfo, listJobs, startJob, type Engine } from './jobs';
 import { actPlay, createPlay, currentPlay, getPlay, nextKyoku, playView, reviewPlay, setAuto, waitPlay } from './play';
-import { DATA_DIR, getGame, getReviews, getSettings, allStats, importGames, listGames, saveReview, saveSettings, savedItems } from './store';
+import { paifulLogin, paifulLogout, paifulStatus } from './paiful';
+import { DATA_DIR, getGame, getReviews, getSettings, allStats, importGames, importPaifulDoc, listGames, saveReview, saveSettings, savedItems } from './store';
 
 const PORT = Number(process.env.API_PORT || 5178);
 const DIST = resolve(process.env.DIST_DIR || 'dist');
@@ -45,6 +46,27 @@ async function api(req: IncomingMessage, res: ServerResponse, path: string) {
     }
     return send(res, 200, results);
   }
+  // PAIFUL の牌譜のファイル(JSON)をそのまま取り込む(リンクから取れない時)
+  if (path === '/api/import/paiful-file' && method === 'POST') {
+    const body = await readBody(req);
+    try {
+      const r = importPaifulDoc(body.doc, { fileName: typeof body.name === 'string' ? body.name : undefined });
+      if (!r.existing && getSettings().autoEpsilon && engineInfo().epsilon.available) startJob(r.gameId, 'epsilon');
+      return send(res, 200, { input: String(body.name || ''), ok: true, ...r });
+    } catch (e) {
+      return send(res, 200, { input: String(body.name || ''), ok: false, error: e instanceof Error ? e.message : String(e) });
+    }
+  }
+  if (path === '/api/paiful' && method === 'GET') return send(res, 200, paifulStatus());
+  if (path === '/api/paiful/login' && method === 'POST') {
+    const body = await readBody(req);
+    try {
+      return send(res, 200, await paifulLogin(String(body.email || ''), String(body.password || '')));
+    } catch (e) {
+      return send(res, 400, { error: e instanceof Error ? e.message : String(e) });
+    }
+  }
+  if (path === '/api/paiful/logout' && method === 'POST') return send(res, 200, paifulLogout());
   if ((m = path.match(/^\/api\/games\/([^/]+)\/analyze$/)) && method === 'POST') {
     const body = await readBody(req);
     if (!ENGINES.includes(body.engine)) return send(res, 400, { error: 'engine は epsilon か miai です' });

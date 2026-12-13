@@ -31,9 +31,9 @@ export interface KyokuEnd {
   yakus?: [number, number][];
   horaTehais?: Tile[];
   tenpais?: boolean[];
-  /** 役の名前(対戦で打った局だけ) */
+  /** 役の名前(対戦で打った局と、PAIFUL の牌譜) */
   yakuNames?: string[];
-  /** 流局の種類(対戦で打った局だけ): 荒牌平局 / 流し満貫 / 九種九牌 / 四風連打 / 四家立直 / 四開槓 / 三家和 */
+  /** 流局の種類(対戦で打った局と、PAIFUL の牌譜): 荒牌平局 / 流し満貫 / 九種九牌 / 四風連打 / 四家立直 / 四開槓 / 三家和 */
   ryukyokuName?: string;
 }
 
@@ -99,7 +99,7 @@ export interface Decision {
 }
 
 export interface Game {
-  id: string; // 牌譜 ID(天鳳のログ ID)
+  id: string; // 牌譜 ID(天鳳のログ ID。PAIFUL の牌譜は paiful-{試合ID})
   date: string; // 'YYYY-MM-DD HH'
   names: string[];
   finalScores: number[];
@@ -107,7 +107,9 @@ export interface Game {
   kyokus: Kyoku[];
   models: AiModel[];
   decisions: Decision[];
-  sources: Record<string, string>; // engine → 取り込み元(NAGA はレポート ID)
+  sources: Record<string, string>; // engine → 取り込み元(NAGA はレポート ID、PAIFUL は 試合ID/ファイル名)
+  /** 試合名(PAIFUL の牌譜だけ) */
+  title?: string;
   /** 半荘戦なら true、東風戦なら false(分からなければ無し) */
   hanchan?: boolean;
   /** 対戦で打った半荘の山の種(src/core/play/wall.ts)。半荘が終わった後にだけ入る。局 i の山は seededWall(種, i) */
@@ -126,6 +128,8 @@ export interface GameSummary {
   kyokuCount: number;
   models: AiModel[];
   queue: { total: number; done: number; byTier: Record<string, number> };
+  /** 試合名(PAIFUL の牌譜だけ。あれば一覧に順位の代わりに出す) */
+  title?: string;
 }
 
 // ---------------------------------------------------------------------------
