@@ -8,5 +8,5 @@ build/
 release/
 vendor/
 
-# 天鳳の牌譜(再配布できないので置かない。test/localFixture.ts)
+# 天鳳の牌譜(再配布できないので置かない。test/localFixture.ts)と、PAIFUL の牌譜(test/paiful.test.ts)
 test/fixtures/local/

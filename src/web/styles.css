@@ -51,6 +51,15 @@ textarea, input:not([type='checkbox']) {
 }
 .primary { background: var(--teal); color: #fff; border: 0; border-radius: 6px; padding: 7px 12px; margin-top: 6px; }
 .primary:disabled { opacity: 0.45; cursor: default; }
+/* PAIFUL の牌譜: 一覧の試合名(長いので 1 行に切る)、ファイルの取り込み、ログイン */
+.games .rank.title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.fileImport { display: block; margin-top: 8px; color: var(--teal); font-size: 12px; text-decoration: underline; cursor: pointer; }
+.fileImport.disabled { opacity: 0.45; cursor: default; }
+.fileImport input { display: none; }
+.paifulLogin { display: grid; gap: 6px; }
+.paifulLogin .hint { margin: 0; }
+.paifulLogin button, .paifulUser button { background: var(--card); border: 1px solid var(--line); border-radius: 6px; padding: 4px 10px; width: fit-content; }
+.paifulUser { display: grid; gap: 6px; margin: 0; font-size: 12px; color: var(--muted); overflow-wrap: anywhere; }
 .field { display: grid; gap: 4px; color: var(--muted); font-size: 12px; }
 .check { display: flex; align-items: center; gap: 6px; margin-top: 8px; font-size: 12px; }
 .keys p { margin: 2px 0; color: var(--muted); font-size: 11px; }

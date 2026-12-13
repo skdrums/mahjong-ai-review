@@ -4,6 +4,7 @@
 ローカルで動かす(サーバーは 127.0.0.1 のみ)。
 
 対応している AI は NAGA(解析レポートの取り込み)、Epsilon-Prism(手元で実行)、miai(評価用 API)、極雀(検討結果の取り込み)。
+天鳳のほかに、PAIFUL の牌譜も取り込んで Epsilon で解析できる(下の「PAIFUL の牌譜」)。
 
 ## 使い方
 
@@ -18,6 +19,7 @@ npm run build && npm start     # http://127.0.0.1:5178
    - Epsilon の準備ができていれば、取り込みに続けて自動で解析が走る(設定で切れる)
    - miai は右上の「miaiで解析」を押した時だけ走る
    - 極雀は、検討ページのリンク(`https://gokujan.com/review/…`)を同じ欄に貼ると、取り込み済みの同じ対局に評価が加わる(下の「極雀」)
+   - PAIFUL は、牌譜ビューアのリンク(`https://paiful.com/game/…/….json`)を同じ欄に貼る(下の「PAIFUL の牌譜」)
 2. 右の「反省キュー」を上から開く。盤面に各 AI の推奨度(手牌の上のバー)、下に選択肢ごとの表が出る
 3. 原因のタグとメモを付けて「チェックして次へ」。見返したい判断は「★ 保存する」に印を付ける
 
@@ -100,6 +102,28 @@ bash scripts/setup-epsilon.sh   # 初回だけ。engines/epsilon/ に JDK 21・�
   - 立直・槓は「その手」と「それ以外で最大の手」の比で表す。打牌の表の値は極雀の画面の % と同じ
   - 値が平らなので、「AI同士の違い」では他の AI より割れて見える
 
+## PAIFUL の牌譜
+
+[PAIFUL](https://paiful.com) の牌譜(プロの対局など。電脳麻将の牌譜形式)を取り込んで、Epsilon で解析する。
+
+- **取り込み方は 2 つ**
+  - 牌譜ビューアのリンク(`https://paiful.com/game/{試合ID}/{ファイル名}.json`。後ろに `?r=…` が付いたままでよい)を取り込みの欄に貼る。PAIFUL の会員のログインと、接続先の設定が要る(下)
+  - 牌譜のファイル(JSON)が手元にあれば、取り込みの欄の下の「PAIFUL の牌譜ファイルを取り込む」で選ぶ。ログインも設定も要らない
+- **リンクから取る時の準備**(1 回だけ)
+  1. 接続先を設定する。環境変数 `PAIFUL_API_BASE`(PAIFUL の API の場所)と `PAIFUL_FIREBASE_API_KEY`(PAIFUL のログインに使う Firebase のウェブ API キー)を渡して起動するか、`data/paiful.json` に `{ "apiBase": "…", "firebaseApiKey": "…" }` と書く。値はこのリポジトリには入れていない
+  2. 画面左の「PAIFUL」でログインする(メールアドレスとパスワード。Google でログインしている会員は、PAIFUL のログイン画面の「パスワードを忘れた方」からパスワードを設定すると使える)。パスワードは Firebase のログインに 1 回送るだけで保存しない。保存するのは更新用のトークンだけ(`data/paiful-session.json`。ログアウトで消える)
+  - 取れるのは、その会員が PAIFUL で見られる牌譜だけ(公開の範囲とプランは PAIFUL の側で確かめる)。貼ったリンクを 1 件ずつ取るだけで、まとめての取得は作っていない
+- **画面**: 自分の対局ではないので、手前に置いた席の人を「自分」として反省キューが出る(`W` `S` か名前札で席を替えると、その人のキューになる)。一覧には順位の代わりに試合名が出る。統計には入れない
+- **miai では解析しない**(局面を外部のサーバーに送り、送った内容が残るため。ボタンも出さない)
+- **Epsilon への渡し方**(`src/core/epsilonSegments.ts` の `epsilonKyokuSegments`)。Epsilon は天鳳のルールで牌譜を再生して局末の点まで照合するので、団体のルールで打った牌譜はそのままでは通らない。そこで **1 局ずつ**、次のように直した牌譜にして渡す。判断の評価は局面ごとなので、結果は元の局面の位置に入る
+  - 局末(和了の点・流局の精算)は、手順を再生して天鳳のルールで付け直す(`src/core/play/tenhouEnd.ts`。切り上げ満貫、連風牌の符、聴牌の宣言、一発・裏ドラの有無などの違いを吸収する)。局と局のつながり(連荘・トビ・西入)は 1 局ずつなので関係しない
+  - 持ち点は、合計が 100000 になるよう 4 人から同じだけ引く(30000 点持ちのルール。点差は変わらない)
+  - 山の残りが 4 枚未満の立直(天鳳では打てない)は、立直なしの打牌として渡す
+  - 赤なしのルールで普通の 5 が 4 枚とも見えている色は、1 枚を赤として渡す(天鳳の牌は各色に赤が 1 枚)。ドラ表示牌にあればそれを、無ければ手に持たれている間が一番短い 1 枚を選び、持っている間のその人の判断は評価を入れない
+  - それでも天鳳のルールで再生できない局(途中流局なしのルールで続いた局、牌の枚数が合わない局など)は、その局だけ飛ばして、解析のボタンの下に知らせる
+- **評価の読み方の注意**: Epsilon-Prism は天鳳のルール(赤あり・一発裏あり・25000 点持ち)で学んだ AI。ルールの違い(赤なし、一発・裏ドラなし、順位点の大きさなど)は評価に反映されない
+- 画面に出る局末の点・役・最終の点は、牌譜に書かれた実際のもの(団体のルールのまま)
+
 ## AI と対戦
 
 左上の「対戦」で、AI を相手に半荘を打てる。打った半荘は対局の一覧に入り、ふつうの対局と同じように反省できる(統計には入れない)。
@@ -167,6 +191,7 @@ bash scripts/setup-epsilon.sh   # 初回だけ。engines/epsilon/ に JDK 21・�
   - `games/{牌譜ID}.json` … 共通形式にした半荘
   - `reviews.json` … チェック・タグ・メモ・保存の印
   - `settings.json` … 自分の名前など
+  - `paiful.json` / `paiful-session.json` … PAIFUL の接続先と、ログインの更新用トークン(リンクから取り込む時だけ)
 - 同じ牌譜を取り込み直すと半荘は上書きされ、反省の記録は残る
 
 ## 構成
@@ -180,15 +205,18 @@ src/core/   画面にもサーバーにも依存しない部分
   gokujan.ts 極雀の検討結果 → 判断ごとの評価(位置は牌譜と突き合わせて決める)
   mjai.ts   半荘を mjai のイベント列にする(他の AI に渡す時)
   tenhou.ts 天鳳の牌譜(mjlog)→ 共通形式
+  paiful.ts / paifulPaifu.ts  PAIFUL の牌譜のリンクと、牌譜(電脳麻将の形式)→ 共通形式
+  epsilonSegments.ts  Epsilon に渡す牌譜の区切り(トビなしの卓、PAIFUL の牌譜の 1 局ずつ)
   divergence.ts  AI 同士の違い
   stats.ts / shanten.ts  統計(回数と指標)・向聴数
   queue.ts  反省キューの段分けと並び
   board.ts  mjai のイベント列から盤面を作る
-  play/     対戦の進行(round.ts = 1 局、match.ts = 半荘と AI に渡す牌譜、bot.ts = 手の選び方、mj.ts = 点数計算ライブラリとの橋渡し)
-server/     保存(JSON ファイル)・取り込み・API・解析のジョブ(epsilon.ts / miai.ts / jobs.ts)・極雀の検討結果の取得(gokujan.ts)・対戦(play.ts)
+  play/     対戦の進行(round.ts = 1 局、match.ts = 半荘と AI に渡す牌譜、bot.ts = 手の選び方、mj.ts = 点数計算ライブラリとの橋渡し、tenhouEnd.ts = 局末を天鳳のルールで付け直す)
+server/     保存(JSON ファイル)・取り込み・API・解析のジョブ(epsilon.ts / miai.ts / jobs.ts)・極雀の検討結果の取得(gokujan.ts)・PAIFUL の牌譜の取得とログイン(paiful.ts)・対戦(play.ts)
 src/web/    画面(React)。牌画像は ramu の classic 配色
 test/       NAGA の実レポート 1 件で、スプシ「NAGA対戦管理」の値と一致することを確認
             天鳳の牌譜はリポジトリに置かない(再配布できないため)。test/fixtures/local/ に置いた時だけ、牌譜を読むテストが走る(test/localFixture.ts)
+            PAIFUL の牌譜も置かない。変換は bot の自己対戦で作った半荘を PAIFUL の形式にして往復で確かめる(test/paiful.test.ts。手元の牌譜は test/fixtures/local/paiful/*.json)
 ```
 
 AI を足す時は、その AI の出力を `JointDecision`(局面ごとの全選択肢の確率)にするアダプタを `src/core/` に足し、`mergeEngine` で半荘に入れる。キューと画面はモデルの数に合わせて動く(色は AI ごとに色み、同じ AI の中は濃淡 3 段)。
@@ -224,7 +252,8 @@ This program will not transfer any information to other networked systems unless
 
 利用者が操作した時にだけ、次の通信をする。利用状況の収集や自動の送信はしない。
 
-- 牌譜・解析結果の取り込み(貼った URL の先: 天鳳 / NAGA / 極雀)
+- 牌譜・解析結果の取り込み(貼った URL の先: 天鳳 / NAGA / 極雀 / PAIFUL)
+- PAIFUL にログインした時: メールアドレスとパスワードを Firebase(Google)のログインに送る。パスワードは保存しない
 - 「miaiで解析」を押した時: 手順(プレイヤー名は含めない)を miai(riichi.miai.moe)に送る。送った内容は miai 側に残る([miai のプライバシーポリシー](https://miai.moe/privacy))
 - 「Epsilon を準備する」を押した時と最初の解析の時: Java の実行環境(adoptium.net)、重み(GitHub)、PyTorch(pytorch.org)を取得する
 

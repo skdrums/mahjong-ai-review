@@ -7,7 +7,7 @@ import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { epsilonModelLabel, jointFromEpsilonResult } from '../src/core/epsilon';
 import { mergeEngine, partialsFromJoint, type JointDecision } from '../src/core/joint';
-import { epsilonSegments } from '../src/core/epsilonSegments';
+import { epsilonKyokuSegments, epsilonSegments } from '../src/core/epsilonSegments';
 import { withoutKiriage } from '../src/core/kiriage';
 import { gameToMjai, mjaiLines } from '../src/core/mjai';
 import type { Game } from '../src/core/types';
@@ -113,6 +113,9 @@ process.on('exit', stopEpsilon);
 /** 解析の途中で Java ごと落ちた時 */
 class ServerGone extends Error {}
 
+/** Epsilon が牌譜を読めないと断った時(HTTP 422。検算の食い違い、牌の枚数が合わない、など) */
+class RecordRejected extends Error {}
+
 /** Epsilon は持ち主ごとに解析を 1 本ずつしか受けないので、対戦中の問い合わせ(play)は局後の解析(main)と別の持ち主にする */
 type Owner = 'main' | 'play';
 
@@ -137,16 +140,22 @@ async function call(method: string, path: string, body?: { json?: unknown; bytes
   const text = await res.text();
   let data: any = null;
   try { data = text ? JSON.parse(text) : null; } catch { /* JSON でない応答 */ }
-  if (!res.ok) throw new Error(`Epsilon: ${data?.message || data?.code || data?.error?.message || text.slice(0, 200) || `HTTP ${res.status}`}`);
+  if (!res.ok) {
+    const message = `Epsilon: ${data?.message || data?.code || data?.error?.message || text.slice(0, 200) || `HTTP ${res.status}`}`;
+    throw res.status === 422 ? new RecordRejected(message) : new Error(message);
+  }
   return data;
 }
 
-/** 半荘を Epsilon-Prism に解析させて、結果を入れた半荘を返す(全席ぶん) */
-export async function analyzeWithEpsilon(game: Game, onProgress: (percent: number) => void): Promise<Game> {
+/**
+ * 半荘を Epsilon-Prism に解析させて、結果を入れた半荘を返す(全席ぶん)。
+ * onNote: 一部の局だけ解析できなかった時などの、失敗ではない知らせ
+ */
+export async function analyzeWithEpsilon(game: Game, onProgress: (percent: number) => void, onNote: (note: string) => void = () => {}): Promise<Game> {
   let retried = false;
   for (;;) {
     try {
-      return await analyzeOnce(game, onProgress);
+      return game.sources.paiful ? await analyzeKyokus(game, onProgress, onNote) : await analyzeOnce(game, onProgress);
     } catch (e) {
       // Mac の初回: ライブラリのフォルダーができた後に、場所を教えて起動し直すと通る
       if (child && !startedWithLibs && nativeLibDirs().length) { await restart(); continue; }
@@ -271,4 +280,44 @@ async function analyzeSegments(game: Game, model: any, onProgress: (percent: num
     for (const j of jointFromEpsilonResult(doc)) if (j.kyoku < seg.count) joints.push({ ...j, kyoku: j.kyoku + seg.from });
   }
   return { doc, resultId, joints };
+}
+
+/**
+ * 天鳳と違うルールで打った半荘(PAIFUL の牌譜): 1 局ずつ、局末を天鳳のルールで付け直した牌譜にして解析する。
+ * 天鳳のルールで成り立たない局(途中流局なしのルールで続いた局など)は飛ばして、残りの局の結果を入れる。
+ */
+async function analyzeKyokus(game: Game, onProgress: (percent: number) => void, onNote: (note: string) => void): Promise<Game> {
+  const model = await availableModel();
+  const segments = epsilonKyokuSegments(game);
+  const joints: JointDecision[] = [];
+  const skipped: { kyoku: number; reason: string }[] = [];
+  let doc: any;
+  let resultId = '';
+  for (let i = 0; i < segments.length; i++) {
+    const seg = segments[i];
+    if ('error' in seg) { skipped.push({ kyoku: seg.from, reason: seg.error }); continue; }
+    try {
+      if (resultId) call('DELETE', `/api/results/${encodeURIComponent(resultId)}`).catch(() => {});
+      const done = await analyzeRecord(mjaiLines(seg.record), model, (p) => onProgress((i * 100 + p) / segments.length), 300);
+      ({ doc, resultId } = done);
+      for (const j of jointFromEpsilonResult(doc)) {
+        if (j.kyoku >= seg.count) continue;
+        const event = seg.eventMap ? seg.eventMap[j.event] : j.event;
+        if (seg.masks?.some((m) => m.seat === j.seat && event >= m.from && event <= m.to)) continue;
+        joints.push({ ...j, kyoku: j.kyoku + seg.from, event });
+      }
+    } catch (e) {
+      // 牌譜を断られた局だけ飛ばす。サーバーが落ちた時などは、そのまま失敗にする(外側でやり直す)
+      if (!(e instanceof RecordRejected)) throw e;
+      skipped.push({ kyoku: seg.from, reason: e.message });
+    }
+  }
+  if (!doc) throw new Error(`Epsilon で解析できる局がありませんでした(${skipped[0]?.reason || '局がありません'})`);
+  if (skipped.length) {
+    const WIND: Record<string, string> = { E: '東', S: '南', W: '西', N: '北' };
+    const names = skipped.map(({ kyoku }) => { const k = game.kyokus[kyoku]; return `${WIND[k.bakaze]}${k.kyoku}局${k.honba}本場`; });
+    onNote(`${names.join('・')} は解析できませんでした(天鳳のルールで再生できない局。${skipped[0].reason})`);
+  }
+  const partials = partialsFromJoint(game, joints);
+  return mergeEngine(game, 'epsilon', [{ model: { id: `epsilon:${model.revision}`, label: epsilonModelLabel(doc) }, partials }], resultId);
 }
