@@ -155,7 +155,7 @@ export async function analyzeWithEpsilon(game: Game, onProgress: (percent: numbe
   let retried = false;
   for (;;) {
     try {
-      return game.sources.paiful ? await analyzeKyokus(game, onProgress, onNote) : await analyzeOnce(game, onProgress);
+      return game.sources.paiful ? await analyzeKyokus(game, onProgress, onNote) : await analyzeOnce(game, onProgress, onNote);
     } catch (e) {
       // Mac の初回: ライブラリのフォルダーができた後に、場所を教えて起動し直すと通る
       if (child && !startedWithLibs && nativeLibDirs().length) { await restart(); continue; }
@@ -238,7 +238,7 @@ export async function analyzeRecordWithEpsilon(game: Game, lines: string, count:
   return mergeEngine(game, 'epsilon', [{ model: { id: `epsilon:${model.revision}`, label: epsilonModelLabel(doc) }, partials: partialsFromJoint(game, joints) }], resultId);
 }
 
-async function analyzeOnce(game: Game, onProgress: (percent: number) => void): Promise<Game> {
+async function analyzeOnce(game: Game, onProgress: (percent: number) => void, onNote: (note: string) => void): Promise<Game> {
   const model = await availableModel();
   // Epsilon は切り上げ満貫なしで検算するので、切り上げ満貫の和了は標準の点数に直して渡す(手順は同じ)
   const fixed = withoutKiriage(game).game;
@@ -259,7 +259,13 @@ async function analyzeOnce(game: Game, onProgress: (percent: number) => void): P
       try {
         ({ doc, resultId, joints } = await analyzeSegments(fixed, model, onProgress, false));
       } catch {
-        throw e; // 区切っても通らない: 元の理由を出す
+        // 区切っても通らない: 天鳳の標準ルールでは成り立たない局がある(途中流局なしの個室で、四風連打などの後も続いた局)。
+        // 1 局ずつ渡して、断られた局だけ飛ばす。1 局も通らなければ元の理由を出す
+        try {
+          return await analyzeKyokus(game, onProgress, onNote);
+        } catch (e3) {
+          throw e3 instanceof RecordRejected || (e3 instanceof Error && /解析できる局がありません/.test(e3.message)) ? e : e3;
+        }
       }
     }
   }
@@ -283,7 +289,7 @@ async function analyzeSegments(game: Game, model: any, onProgress: (percent: num
 }
 
 /**
- * 天鳳と違うルールで打った半荘(PAIFUL の牌譜): 1 局ずつ、局末を天鳳のルールで付け直した牌譜にして解析する。
+ * 天鳳と違うルールで打った半荘(PAIFUL の牌譜、途中流局なしの個室の天鳳の牌譜): 1 局ずつ、局末を天鳳のルールで付け直した牌譜にして解析する。
  * 天鳳のルールで成り立たない局(途中流局なしのルールで続いた局など)は飛ばして、残りの局の結果を入れる。
  */
 async function analyzeKyokus(game: Game, onProgress: (percent: number) => void, onNote: (note: string) => void): Promise<Game> {
