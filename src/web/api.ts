@@ -8,7 +8,7 @@ export interface Settings {
   autoEpsilon: boolean;
   miaiModes: string[];
 }
-export type Engine = 'epsilon' | 'miai';
+export type Engine = 'epsilon' | 'miai' | 'pxr';
 export interface Job {
   id: string;
   gameId: string;

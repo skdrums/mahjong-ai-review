@@ -12,6 +12,7 @@ import type { Kyoku, MjaiEvent } from '../src/core/types';
 import { analyzeRecordWithEpsilon, epsilonJoints, epsilonStatus } from './epsilon';
 import { startCustomJob } from './jobs';
 import { analyzeWithMiai } from './miai';
+import { analyzeWithPxr } from './pxr';
 import { getGame, getSettings, saveGame } from './store';
 
 export type Opponent = 'epsilon' | 'epsilon-sample' | 'simple';
@@ -271,7 +272,7 @@ function endKyoku(s: Session) {
   // 終わった局までを半荘として保存する(前の局までの解析結果は残す)
   let game = s.match.toGame(s.id, s.date);
   const old = getGame(s.id);
-  if (old) for (const engine of ['epsilon', 'miai']) game = carryEngine(game, old, engine);
+  if (old) for (const engine of ['epsilon', 'miai', 'pxr']) game = carryEngine(game, old, engine);
   saveGame(game);
   if (s.config.review === 'kyoku' || s.match.over) startReview(s);
   bump(s);
@@ -287,7 +288,9 @@ function startReview(s: Session) {
  * 対戦の半荘を解析する(打ちかけでもよい)。miai は、all を渡さなければまだ聞いていない局だけ。
  * 画面の「解析し直す」からも呼ぶ(半荘が終わっていないと、ふつうの解析は Epsilon に断られるため)。
  */
-export function reviewPlay(s: Session, engine: 'epsilon' | 'miai', all = false) {
+export function reviewPlay(s: Session, engine: 'epsilon' | 'miai' | 'pxr', all = false) {
+  // pxr は局ごとに再生するので、打ちかけの半荘でも終わった局までをそのまま渡せる
+  if (engine === 'pxr') return startCustomJob(s.id, 'pxr', (game, onProgress) => analyzeWithPxr(game, onProgress));
   if (engine === 'epsilon') {
     const { record, count } = recordForReview(s.match);
     const lines = mjaiLines(record);

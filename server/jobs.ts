@@ -4,11 +4,12 @@ import { carryEngine } from '../src/core/joint';
 import { analyzeWithEpsilon, epsilonStatus } from './epsilon';
 import { epsilonSetupState } from './epsilonSetup';
 import { analyzeWithMiai } from './miai';
+import { analyzeWithPxr, pxrStatus } from './pxr';
 import { getGame, getSettings, saveGame, selfSeatOfGame } from './store';
 import type { Game } from '../src/core/types';
 
-export type Engine = 'epsilon' | 'miai';
-export const ENGINES: Engine[] = ['epsilon', 'miai'];
+export type Engine = 'epsilon' | 'miai' | 'pxr';
+export const ENGINES: Engine[] = ['epsilon', 'miai', 'pxr'];
 
 export interface Job {
   id: string;
@@ -24,15 +25,15 @@ export interface Job {
 }
 
 const jobs = new Map<string, Job>();
-// miai は送信元ごとに 2 秒に 1 回までなので 1 本ずつ。Epsilon も CPU を使い切るので 1 本ずつ
-const chains: Record<Engine, Promise<void>> = { epsilon: Promise.resolve(), miai: Promise.resolve() };
+// miai は送信元ごとに 2 秒に 1 回までなので 1 本ずつ。Epsilon と pxr も CPU / GPU を使い切るので 1 本ずつ
+const chains: Record<Engine, Promise<void>> = { epsilon: Promise.resolve(), miai: Promise.resolve(), pxr: Promise.resolve() };
 
 export function listJobs(): Job[] {
   return [...jobs.values()];
 }
 
 export function engineInfo() {
-  return { epsilon: { ...epsilonStatus(), setup: epsilonSetupState() }, miai: { available: true } };
+  return { epsilon: { ...epsilonStatus(), setup: epsilonSetupState() }, miai: { available: true }, pxr: pxrStatus() };
 }
 
 export function startJob(gameId: string, engine: Engine): Job {
@@ -47,6 +48,10 @@ export function startJob(gameId: string, engine: Engine): Job {
     const st = epsilonStatus();
     if (!st.available) throw new Error(`Epsilon を使う準備ができていません(${st.reason})。scripts/setup-epsilon.sh を実行してください`);
   }
+  if (engine === 'pxr') {
+    const st = pxrStatus();
+    if (!st.available) throw new Error(`pxr を使う準備ができていません(${st.reason})`);
+  }
   const job: Job = { id, gameId, engine, status: 'queued', progress: 0, startedAt: new Date().toISOString() };
   jobs.set(id, job);
   chains[engine] = chains[engine].then(async () => {
@@ -55,8 +60,10 @@ export function startJob(gameId: string, engine: Engine): Job {
       const game = getGame(gameId);
       if (!game) throw new Error('対局がありません');
       const onProgress = (p: number) => { job.progress = Math.max(job.progress, Math.min(99, p)); };
+      const onNote = (note: string) => { job.note = note; };
       const analyzed = engine === 'epsilon'
-        ? await analyzeWithEpsilon(game, onProgress, (note) => { job.note = note; })
+        ? await analyzeWithEpsilon(game, onProgress, onNote)
+        : engine === 'pxr' ? await analyzeWithPxr(game, onProgress, onNote)
         : await analyzeWithMiai(game, selfSeatOfGame(game), getSettings().miaiModes, onProgress);
       const latest = getGame(gameId);
       if (latest) saveGame(carryEngine(latest, analyzed, engine));
