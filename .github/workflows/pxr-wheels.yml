@@ -1,0 +1,81 @@
+# pxr-mahjong と yamawake の Windows 向けのビルド(wheel)を作る。
+# どちらも作者の配布は Linux と Apple Silicon の Mac だけなので、配布版のアプリの「pxr を準備する」(server/pxrSetup.ts)が
+# Windows で使うぶんをここで作り、Releases のタグ(pxr-wheels-<pxr の版>)に置く。ソースは作者のタグそのまま(修正なし)。
+# - pxr-wheels-* のタグを push すると、その名前の Release(プレリリース)に付ける
+# - このファイルを変える PR では、ビルドと動作確認だけ行う(できたものは Actions の成果物に置く)
+# 上げる時は、下の PXR / YAMAWAKE と server/pxrSetup.ts の版・チェックサムを直す。
+name: pxr-wheels
+on:
+  push:
+    tags: ['pxr-wheels-*']
+  pull_request:
+    paths:
+      - .github/workflows/pxr-wheels.yml
+permissions:
+  contents: write
+env:
+  PXR: v1.0.1
+  YAMAWAKE: v0.21.1
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: ソースを取得(作者のタグ)
+        run: |
+          git clone -q --depth 1 --branch "$PXR" https://github.com/ShintaroMinami/pxr-mahjong.git pxr
+          git clone -q --depth 1 --branch "$YAMAWAKE" https://github.com/ShintaroMinami/yamawake-mahjong-arena.git yamawake
+          git -C pxr rev-parse HEAD
+          git -C yamawake rev-parse HEAD
+      - name: ビルド
+        run: |
+          rustup update stable --no-self-update
+          rustc --version
+          python -m pip install -q --upgrade pip "maturin>=1.5,<2.0"
+          (cd yamawake && maturin build --release --out ../dist -i python)
+          (cd pxr && maturin build --release --out ../dist -i python)
+          cp pxr/LICENSE dist/LICENSE-pxr-mahjong.txt
+          cp pxr/LICENSE-WEIGHTS dist/LICENSE-WEIGHTS-pxr-mahjong.txt
+          cp yamawake/LICENSE dist/LICENSE-yamawake.txt
+          ls -l dist
+      - name: 入れて 1 半荘打たせる(Rust もソースも無い環境で動くか)
+        run: |
+          python -m venv venv
+          venv/Scripts/python -m pip install -q --upgrade pip
+          venv/Scripts/python -m pip install -q --only-binary :all: --find-links dist "pxr-mahjong==${PXR#v}"
+          mkdir work && cd work
+          cat > play.py <<'PY'
+          from riichienv import GameRule, RiichiEnv
+          from riichienv.agents import RandomAgent
+          import pxr_mahjong as pxr
+
+          players = [pxr.load(device="cpu")] + [RandomAgent() for _ in range(3)]
+          env = RiichiEnv(game_mode="4p-red-half", rule=GameRule.default_tenhou(), seed=1)
+          obs = env.reset()
+          steps = 0
+          while not env.done():
+              obs = env.step({seat: players[seat].act(o) for seat, o in obs.items()})
+              steps += 1
+          print("OK", steps, env.ranks())
+          PY
+          ../venv/Scripts/python play.py
+      - name: チェックサム
+        run: cd dist && sha256sum *.whl | tee SHA256SUMS.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pxr-wheels-windows
+          path: dist/*
+          if-no-files-found: error
+      - name: Release に付ける
+        if: startsWith(github.ref, 'refs/tags/pxr-wheels-')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view "$GITHUB_REF_NAME" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1 || gh release create "$GITHUB_REF_NAME" -R "$GITHUB_REPOSITORY" --prerelease --latest=false --title "pxr-mahjong ${PXR#v} / yamawake ${YAMAWAKE#v} の Windows 向けビルド" --notes "配布版のアプリの「pxr を準備する」が Windows で取得するもの。[pxr-mahjong](https://github.com/ShintaroMinami/pxr-mahjong) $PXR と [yamawake](https://github.com/ShintaroMinami/yamawake-mahjong-arena) $YAMAWAKE(どちらも MIT)を、修正なしで Windows(x64・Python 3.12)向けにビルドしたもの(.github/workflows/pxr-wheels.yml)。pxr の重み(CC BY-NC 4.0)は入っていない。"
+          gh release upload "$GITHUB_REF_NAME" -R "$GITHUB_REPOSITORY" dist/* --clobber
