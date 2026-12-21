@@ -1,11 +1,10 @@
 // Epsilon を使う準備を、画面のボタンから行う(配布版のアプリ向け。scripts/setup-epsilon.sh の「取得するだけ」の版)。
 // 取得するのは Java の実行環境(Temurin 21 の JRE)と Epsilon-Prism の重み。レビュアーの jar はビルド済みのもの(EPSILON_JAR)を使う。
 // PyTorch 本体は、最初の解析の時に Epsilon(DJL)が自分で取得する。
-import { execFile } from 'node:child_process';
-import { createHash } from 'node:crypto';
-import { createWriteStream, existsSync, mkdirSync, readFileSync, renameSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { EPSILON_DIR as DIR, EPSILON_JAR, epsilonStatus } from './epsilon';
+import { download as fetchFile, extract } from './setupUtil';
 
 const MODEL_TAG = process.env.EPSILON_MODEL_TAG || 'epsilon-prism-v760';
 const MODEL_BASE = `https://github.com/KoutaChan/Epsilon/releases/download/${MODEL_TAG}`;
@@ -33,33 +32,9 @@ function platform(): { os: string; arch: string } {
   return { os, arch };
 }
 
-/** 取得しながら進み具合を出し、SHA-256 を返す */
-async function download(url: string, file: string, from: number, to: number): Promise<string> {
-  const res = await fetch(url, { redirect: 'follow' });
-  if (!res.ok || !res.body) throw new Error(`取得できませんでした(HTTP ${res.status}): ${url}`);
-  const total = Number(res.headers.get('content-length')) || 0;
-  const hash = createHash('sha256');
-  const out = createWriteStream(file);
-  let got = 0;
-  for await (const chunk of res.body as unknown as AsyncIterable<Uint8Array>) {
-    hash.update(chunk);
-    if (!out.write(chunk)) await new Promise<void>((r) => out.once('drain', () => r()));
-    got += chunk.length;
-    if (total) state.percent = Math.round(from + ((to - from) * got) / total);
-  }
-  await new Promise<void>((done, fail) => { out.on('error', fail); out.end(() => done()); });
-  return hash.digest('hex');
-}
-
-/** tar.gz も zip も tar で開く(Mac と Windows の tar は zip も読める。Windows は Git などの別の tar を拾わないよう場所を決め打つ) */
-function extract(file: string, into: string, strip: number): Promise<void> {
-  const tar = process.platform === 'win32' ? join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'tar.exe') : 'tar';
-  mkdirSync(into, { recursive: true });
-  return new Promise((done, fail) => {
-    execFile(tar, ['-xf', file, '-C', into, ...(strip ? ['--strip-components', String(strip)] : [])], (err, _out, stderr) => {
-      if (err) fail(new Error(`展開できませんでした: ${stderr || err.message}`)); else done();
-    });
-  });
+/** 取得しながら進み具合(from..to)を出し、SHA-256 を返す */
+function download(url: string, file: string, from: number, to: number): Promise<string> {
+  return fetchFile(url, file, (f) => { state.percent = Math.round(from + (to - from) * f); });
 }
 
 async function setupJava() {

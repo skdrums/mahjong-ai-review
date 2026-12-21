@@ -1,5 +1,6 @@
 // pxr-mahjong(https://github.com/ShintaroMinami/pxr-mahjong)を手元の Python で動かして、全員ぶんの判断を聞く。
-//   - 準備は scripts/setup-pxr.sh(engines/pxr/venv に pxr-mahjong を入れる)。別の Python を使う時は PXR_PYTHON
+//   - 準備は画面の「pxr を準備する」(server/pxrSetup.ts。engines/pxr/python に Python ごと入れる)か、
+//     scripts/setup-pxr.sh(engines/pxr/venv に入れる)。別の Python を使う時は PXR_PYTHON
 //   - 解析のたびに server/pxr_review.py を 1 回走らせる(常駐させない)。重みは pxr が最初の 1 回だけ取得する
 //   - 局面は手元で計算するだけで、外には送らない
 import { spawn } from 'node:child_process';
@@ -14,14 +15,33 @@ import type { Game } from '../src/core/types';
 export const PXR_DIR = resolve(process.env.PXR_DIR || join('engines', 'pxr'));
 const SCRIPT = process.env.PXR_SCRIPT || join(dirname(fileURLToPath(import.meta.url)), 'pxr_review.py');
 
-function pythonPath(): string | null {
-  if (process.env.PXR_PYTHON) return process.env.PXR_PYTHON;
-  const p = process.platform === 'win32' ? join(PXR_DIR, 'venv', 'Scripts', 'python.exe') : join(PXR_DIR, 'venv', 'bin', 'python');
-  return existsSync(p) ? p : null;
+const WIN = process.platform === 'win32';
+/** 「pxr を準備する」で入れる Python(server/pxrSetup.ts)。READY は、pxr-mahjong と重みまで入れ終えた印 */
+export const PXR_MANAGED_DIR = join(PXR_DIR, 'python');
+export const PXR_MANAGED_PYTHON = WIN ? join(PXR_MANAGED_DIR, 'python.exe') : join(PXR_MANAGED_DIR, 'bin', 'python3');
+export const PXR_MANAGED_READY = join(PXR_DIR, 'ready.json');
+/** 「pxr を準備する」で取得した重みの置き場所 */
+export const PXR_MANAGED_MODELS = join(PXR_DIR, 'models');
+
+/** 使う Python。PXR_PYTHON → scripts/setup-pxr.sh の仮想環境 →「pxr を準備する」で入れたもの、の順 */
+function python(): { path: string; managed: boolean } | null {
+  if (process.env.PXR_PYTHON) return { path: process.env.PXR_PYTHON, managed: false };
+  const venv = WIN ? join(PXR_DIR, 'venv', 'Scripts', 'python.exe') : join(PXR_DIR, 'venv', 'bin', 'python');
+  if (existsSync(venv)) return { path: venv, managed: false };
+  if (existsSync(PXR_MANAGED_READY) && existsSync(PXR_MANAGED_PYTHON)) return { path: PXR_MANAGED_PYTHON, managed: true };
+  return null;
+}
+
+/** 入れた Python を動かす時の環境変数(利用者の Python の設定に引きずられないようにする) */
+export function pxrManagedEnv(): NodeJS.ProcessEnv {
+  const env: NodeJS.ProcessEnv = { ...process.env, PYTHONIOENCODING: 'utf-8', PYTHONUTF8: '1', PYTHONNOUSERSITE: '1', PXR_MODELS: process.env.PXR_MODELS || PXR_MANAGED_MODELS };
+  delete env.PYTHONHOME;
+  delete env.PYTHONPATH;
+  return env;
 }
 
 export function pxrStatus(): { available: boolean; reason?: string } {
-  if (!pythonPath()) return { available: false, reason: 'pxr-mahjong を入れた Python がありません。scripts/setup-pxr.sh を実行してください' };
+  if (!python()) return { available: false, reason: 'pxr-mahjong を入れた Python がありません。「pxr を準備する」を押すか、scripts/setup-pxr.sh を実行してください' };
   if (!existsSync(SCRIPT)) return { available: false, reason: 'pxr_review.py がありません' };
   return { available: true };
 }
@@ -36,7 +56,8 @@ interface PxrResult {
 /** pxr_review.py を走らせる。標準出力の "@@" で始まる行だけを読む(ほかは pxr や PyTorch の知らせ) */
 function run(input: unknown, onProgress: (percent: number) => void): Promise<PxrResult> {
   return new Promise((done, fail) => {
-    const child = spawn(pythonPath()!, [SCRIPT], { stdio: ['pipe', 'pipe', 'pipe'], env: { ...process.env, PYTHONIOENCODING: 'utf-8' } });
+    const py = python()!;
+    const child = spawn(py.path, [SCRIPT], { stdio: ['pipe', 'pipe', 'pipe'], env: py.managed ? pxrManagedEnv() : { ...process.env, PYTHONIOENCODING: 'utf-8' }, windowsHide: true });
     let result: PxrResult | null = null;
     let rest = '';
     let stderr = '';
