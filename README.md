@@ -6,6 +6,74 @@
 対応している AI は NAGA(解析レポートの取り込み)、Epsilon-Prism(手元で実行)、pxr-mahjong(手元で実行)、miai(評価用 API)、極雀(検討結果の取り込み)。
 天鳳のほかに、PAIFUL の牌譜も取り込んで Epsilon で解析できる(下の「PAIFUL の牌譜」)。
 
+## インストール
+
+ターミナルを使わない人は、配布版のアプリを入れる。インストーラは [Releases](https://github.com/skdrums/mahjong-ai-review/releases) の一番新しい版の「Assets」にある。
+自分でソースから動かす時は、一番下の「ソースから動かす」。
+
+アプリは Apple の公証も Windows の署名も受けていないので、**どちらの OS でも最初の 1 回は「外から入手したアプリ」として止められる**。下の手順で解除する(解除するのはこのアプリだけで、OS の保護そのものは切らない。Windows のスマート アプリ コントロールだけは例外)。
+
+### Mac(Apple Silicon のみ)
+
+1. Releases から `Mahjong-AI-Review-<版>-mac-arm64.dmg` をダウンロードする
+2. `.dmg` を開き、出てきた窓で「Mahjong AI Review」を「Applications」へドラッグする
+3. Launchpad か「アプリケーション」フォルダーから起動する。最初は次のどちらかが出て開けない
+   - 「"Mahjong AI Review" は、開発元を検証できないため開けません」「Apple は … マルウェアが含まれていないことを検証できませんでした」
+   - 「"Mahjong AI Review" は壊れているため開けません。ゴミ箱に入れる必要があります」(壊れてはいない。同じ理由で止められている)
+4. ブロックを解除する(どちらか)
+   - **画面から**: 3 のダイアログを「完了」(または「キャンセル」)で閉じる →「システム設定」→「プライバシーとセキュリティ」→ 下の方の「セキュリティ」に出ている「"Mahjong AI Review" は … ブロックされました」の横の「**このまま開く**」を押す → もう一度確認が出るので「このまま開く」→ Mac のパスワード(か Touch ID)を入れる。このボタンは、起動を試みてから約 1 時間だけ出る
+   - **ターミナルから**(「壊れている」と出た時はこちら): 次を実行してから、ふつうに起動する
+
+     ```sh
+     xattr -dr com.apple.quarantine "/Applications/Mahjong AI Review.app"
+     ```
+
+5. 2 回目からは、ふつうに開ける。新しい版に入れ替えた時は、もう一度 4 が要る
+
+- macOS 14 までは、アプリを右クリック(Control + クリック)→「開く」→「開く」でも解除できる。macOS 15 以降はこの方法が無くなり、4 の手順だけになった
+- Intel の Mac 向けの配布は無い(Epsilon が使う PyTorch が対応していない)
+- 会社や学校の管理下の Mac では、「このまま開く」が出ないように設定されていることがある。その時は管理者に相談する
+
+### Windows(64 ビット)
+
+1. Releases から `Mahjong-AI-Review-<版>-win-x64.exe` をダウンロードする
+   - Edge が「一般的にダウンロードされていません」と出して保存を止めた時は、ダウンロードの一覧でそのファイルの「…」→「保存」→「詳細表示」→「保持する」
+2. `.exe` を実行する。次のどちらが出るかで、解除の方法が違う
+   - **「Windows によって PC が保護されました」(青い画面。Microsoft Defender SmartScreen)**: 「**詳細情報**」を押すと「実行」のボタンが出るので押す
+   - **「スマート アプリ コントロールにより、安全でない可能性のあるアプリがブロックされました」**: この画面には実行のボタンが無い。下の「スマート アプリ コントロール」を見る
+3. インストーラの画面に従って入れる(入れる場所は選べる。自分だけに入れるので管理者の権限は要らない)
+4. スタート メニューの「Mahjong AI Review」から起動する
+
+SmartScreen の画面を出さずに済ませたい時は、実行する前にファイルの「外から入手した」の印を外してもよい: `.exe` を右クリック →「プロパティ」→「全般」の一番下の「セキュリティ: このファイルは他のコンピューターから取得したものです…」の「**許可する**(ブロックの解除)」にチェック →「OK」。PowerShell なら `Unblock-File .\Mahjong-AI-Review-<版>-win-x64.exe`。
+
+**スマート アプリ コントロール**(Windows 11 を新しく入れた PC で有効になっていることがある)は、署名の無いアプリを例外なしで止める。アプリごとに許可する方法が無いので、使うには機能そのものを切るしかない。
+
+1. 「スタート」→「Windows セキュリティ」→「アプリとブラウザー コントロール」→「スマート アプリ コントロールの設定」
+2. 「オフ」を選ぶ
+
+- **オフにすると、ほかの署名の無いアプリも止められなくなる**(SmartScreen とウイルス対策は残る)。Windows の版によっては、一度オフにすると Windows を入れ直すまでオンに戻せない。切りたくない時は、このアプリは使わずに下の「ソースから動かす」を使う
+- 署名は SignPath Foundation に申請中(下の「Code signing policy」)。通れば、どちらの画面も出なくなる
+- ウイルス対策ソフトがインストーラを隔離した時は、そのソフトの「隔離」から元に戻して、除外に入れる。会社の PC では管理者の許可が要ることがある
+
+### 入れた後
+
+- **Epsilon の準備**: 対局を開いて右上の「Epsilon を準備する」を押すと、Java の実行環境と重み(合わせて約 60MB)を取得する(初回だけ)。最初の解析の時に、Epsilon が PyTorch(約 100MB)を取得するので少し待つ
+- **データの場所**: Mac は `~/Library/Application Support/Mahjong AI Review/`、Windows は `%APPDATA%\Mahjong AI Review\`(`data/` が半荘と反省の記録、`engines/` が Epsilon)
+- **消し方**: Mac は「アプリケーション」のアプリをゴミ箱へ。Windows は「設定 → アプリ → インストールされているアプリ」からアンインストール。どちらもデータの場所は残るので、記録も消す時はそのフォルダーを消す
+
+### ソースから動かす
+
+Node.js 22 以上と Git が要る(Mac は `brew install node git`、Windows は [nodejs.org](https://nodejs.org) と [git-scm.com](https://git-scm.com) のインストーラ)。自分でビルドしたものは「外から入手したアプリ」にならないので、上のブロックは出ない。
+
+```sh
+git clone https://github.com/skdrums/mahjong-ai-review.git
+cd mahjong-ai-review
+npm install
+npm run build && npm start     # http://127.0.0.1:5178 をブラウザで開く
+```
+
+AI の準備は下の「AI ごとの準備と注意」(Epsilon は `bash scripts/setup-epsilon.sh`、pxr は `bash scripts/setup-pxr.sh`。どちらも Mac / Linux 向けのスクリプトで、Windows では配布版のアプリの「Epsilon を準備する」を使う)。
+
 ## 使い方
 
 ```sh
@@ -40,12 +108,9 @@ npm run build && npm start     # http://127.0.0.1:5178
 
 ## 配布版のアプリ(Mac / Windows)
 
-ターミナルを使わずに動かせる形。インストーラは Releases に置く(Mac は `.dmg`、Windows は `.exe`)。
+入れ方と、OS のブロックの解除は上の「インストール」。
 
-- **Mac**(Apple Silicon のみ): `.dmg` を開いて Applications へ入れる。Apple の公証を受けていないので、最初の起動は止められる。「システム設定 → プライバシーとセキュリティ」の下の方にある「このまま開く」を押す(または `xattr -dr com.apple.quarantine "/Applications/Mahjong AI Review.app"`)
-- **Windows**(64 ビット): `.exe` を実行する。署名していないので「Windows によって PC が保護されました」と出る。「詳細情報 → 実行」で進む
-- **Epsilon**: 対局を開いて右上の「Epsilon を準備する」を押すと、Java の実行環境と重み(合わせて約 60MB)を取得する(初回だけ)。最初の解析の時に、Epsilon が PyTorch(約 100MB)を取得するので少し待つ。Intel の Mac では動かない(PyTorch が対応していない)
-- データの場所: Mac は `~/Library/Application Support/Mahjong AI Review/`、Windows は `%APPDATA%\Mahjong AI Review\`(`data/` が半荘と反省の記録、`engines/` が Epsilon)。アプリを消してもここは残る
+- アプリを消してもデータの場所(「インストール」の「入れた後」)は残る
 - 同梱している Epsilon の AI レビュアー(jar)は GPL-3.0。ソースの場所・当てている修正・ライセンスは、アプリの中の `resources/epsilon/`(Mac は `Mahjong AI Review.app/Contents/Resources/epsilon/`)に入れてある
 
 作り方(開発者向け):
