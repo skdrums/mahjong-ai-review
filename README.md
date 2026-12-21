@@ -3,7 +3,7 @@
 天鳳で打った自分の牌譜を複数の麻雀AIに解析させ、**AI と食い違った判断を優先度順に復習する**ための個人用ツール。
 ローカルで動かす(サーバーは 127.0.0.1 のみ)。
 
-対応している AI は NAGA(解析レポートの取り込み)、Epsilon-Prism(手元で実行)、miai(評価用 API)、極雀(検討結果の取り込み)。
+対応している AI は NAGA(解析レポートの取り込み)、Epsilon-Prism(手元で実行)、pxr-mahjong(手元で実行)、miai(評価用 API)、極雀(検討結果の取り込み)。
 天鳳のほかに、PAIFUL の牌譜も取り込んで Epsilon で解析できる(下の「PAIFUL の牌譜」)。
 
 ## 使い方
@@ -18,6 +18,7 @@ npm run build && npm start     # http://127.0.0.1:5178
    - 天鳳のリンクだけなら、手順だけの半荘が入る(AI の評価は無し)。そこから Epsilon / miai で解析する。後から同じ半荘の NAGA の URL を取り込めば、NAGA の評価が加わる(入れてあった他の AI の結果は残る)
    - Epsilon の準備ができていれば、取り込みに続けて自動で解析が走る(設定で切れる)
    - miai は右上の「miaiで解析」を押した時だけ走る
+   - pxr は右上の「pxrで解析」を押した時だけ走る(準備は下の「pxr-mahjong」)
    - 極雀は、検討ページのリンク(`https://gokujan.com/review/…`)を同じ欄に貼ると、取り込み済みの同じ対局に評価が加わる(下の「極雀」)
    - PAIFUL は、牌譜ビューアのリンク(`https://paiful.com/game/…/….json`)を同じ欄に貼る(下の「PAIFUL の牌譜」)
 2. 右の「反省キュー」を上から開く。盤面に各 AI の推奨度(手牌の上のバー)、下に選択肢ごとの表が出る
@@ -65,6 +66,7 @@ npm run smoke        # まっさらな置き場所で、Epsilon の準備と 1 �
 |---|---|---|---|
 | NAGA | 解析レポートの JSON を読む(解析の依頼は NAGA の画面で) | 全席 | すぐ |
 | Epsilon-Prism | 手元でレビュアーを起動して解析する | 全席 | 1 半荘で数秒(Apple Silicon・CPU) |
+| pxr-mahjong | 手元の Python で pxr を動かして、判断の局面ごとに聞く | 全席 | 1 半荘で 5 秒ほど(Apple Silicon・GPU) |
 | miai | 評価用 API に自分の席の視点で手順を送り、判断の局面ごとに聞く | 自分の席だけ | 1 半荘・1 モードで約 5 分(約 130 回、2 秒に 1 回まで) |
 | 極雀 | 検討ページのリンクから検討結果を読む(検討の依頼は極雀の画面で) | 検討した席だけ | すぐ |
 
@@ -83,6 +85,18 @@ bash scripts/setup-epsilon.sh   # 初回だけ。engines/epsilon/ に JDK 21・�
 
 - **トビなしの卓など、天鳳の東南戦と終わり方が違う半荘**: Epsilon は「0 点未満が出たら終局」などのルールで牌譜を検算するので、その後も続く半荘はそのままでは断られる。断られた時は、Epsilon が終局と見なす所で牌譜を区切り、区切りごとに解析して結果をつなぐ(`src/core/epsilonSegments.ts`)。マイナス点の人がいる間は 1 局ずつの解析になる。Epsilon はその局面を「この局で終わる半荘」として見るので、トビなしを前提にした押し引きにはならない
 - **途中流局なしの個室の半荘**: Epsilon は四風連打などの途中流局で局が終わるものとして検算するので、途中流局なしの個室でその後も続いた局は再生できない。区切っても断られた時は 1 局ずつ渡し、再生できない局だけ飛ばして、解析のボタンの下に知らせる(残りの局は解析される)
+
+### pxr-mahjong
+
+[pxr-mahjong](https://github.com/ShintaroMinami/pxr-mahjong)(PxR attention の方策モデル。天鳳ルール・4 人・半荘・赤あり)を手元で動かす。局面は外に送らない。
+
+- **準備**(1 回だけ): `bash scripts/setup-pxr.sh`。`engines/pxr/venv` に Python の仮想環境を作って pxr-mahjong を入れる(PyTorch を含む)。Python 3.12 以上が要る。ビルド済みの配布があるのは Linux と Apple Silicon の Mac で、それ以外(Windows など)はソースからのビルドになり Rust が要る。重み(約 30MB)は最初の解析の時に pxr が `~/.cache/pxr-mahjong/models` へ取得する
+- **重みは CC BY-NC 4.0(非営利のみ)**。コードは MIT。このリポジトリにも配布版のアプリにも重みは入れていない
+- **しくみ**(`server/pxr_review.py`): 牌譜を局ごとに再生して全員ぶんの判断の局面を作り([yamawake](https://github.com/ShintaroMinami/yamawake-mahjong-arena) の牌譜再生)、局面ごとに「選べる手ぜんぶの確率」を聞く。pxr が返すのは方策の確率(その手を選ぶ割合)で、Epsilon・miai と同じ扱いで判断に分ける。局面ごとに独立に聞くので、1 局ずつ・打ちかけの対戦でも解析できる
+- **天鳳ルールと違う進み方をした局**: 再生は天鳳ルールなので、途中流局なしの個室で四風連打の後も続いた局などは、再生できた所までの結果になる(解析のボタンの下に知らせる)。PAIFUL の牌譜も同じ(赤なしなど、ルールの違う局は途中までか、聞けない)。東風戦も聞けるが、モデルは半荘戦で学習している
+- 使う重み・計算する場所は環境変数で替えられる: `PXR_WEIGHTS`(登録名か `.pt` のパス)、`PXR_DEVICE`(`cuda` / `mps` / `cpu`。既定は GPU があれば GPU)、`PXR_PYTHON`(pxr-mahjong を入れた別の Python)
+- 配布版のアプリには準備のボタンがまだ無い。`PXR_PYTHON` を渡して起動した時だけ使える
+- CLI: `npm run analyze -- pxr <牌譜ID>`
 
 ### miai
 
@@ -116,6 +130,7 @@ bash scripts/setup-epsilon.sh   # 初回だけ。engines/epsilon/ に JDK 21・�
   - 取れるのは、その会員が PAIFUL で見られる牌譜だけ(公開の範囲とプランは PAIFUL の側で確かめる)。貼ったリンクを 1 件ずつ取るだけで、まとめての取得は作っていない
 - **画面**: 自分の対局ではないので、手前に置いた席の人を「自分」として反省キューが出る(`W` `S` か名前札で席を替えると、その人のキューになる)。一覧には順位の代わりに試合名が出る。統計には入れない
 - **miai では解析しない**(局面を外部のサーバーに送り、送った内容が残るため。ボタンも出さない)
+- **pxr でも解析できる**(手元で計算するだけ)。ただし pxr の重みは非営利のみ(CC BY-NC 4.0)で、再生は天鳳ルールなので、団体のルールで進み方が違う局は途中までになる
 - **Epsilon への渡し方**(`src/core/epsilonSegments.ts` の `epsilonKyokuSegments`)。Epsilon は天鳳のルールで牌譜を再生して局末の点まで照合するので、団体のルールで打った牌譜はそのままでは通らない。そこで **1 局ずつ**、次のように直した牌譜にして渡す。判断の評価は局面ごとなので、結果は元の局面の位置に入る
   - 局末(和了の点・流局の精算)は、手順を再生して天鳳のルールで付け直す(`src/core/play/tenhouEnd.ts`。切り上げ満貫、連風牌の符、聴牌の宣言、一発・裏ドラの有無などの違いを吸収する)。局と局のつながり(連荘・トビ・西入)は 1 局ずつなので関係しない
   - 持ち点は、合計が 100000 になるよう 4 人から同じだけ引く(30000 点持ちのルール。点差は変わらない)
@@ -202,7 +217,7 @@ src/core/   画面にもサーバーにも依存しない部分
   types.ts  共通形式(Game / Decision / AiEval)。AI を足す時はここに合わせる
   naga.ts   NAGA のレポート → 共通形式(値の読み方は NAGA のビューアと同じ規則)
   joint.ts  「選べる手ぜんぶの確率」→ 打牌・立直・鳴き・槓の判断に分ける。AI の結果を半荘に入れる
-  epsilon.ts / miai.ts  それぞれの出力 → joint.ts の形
+  epsilon.ts / miai.ts / pxr.ts  それぞれの出力 → joint.ts の形
   gokujan.ts 極雀の検討結果 → 判断ごとの評価(位置は牌譜と突き合わせて決める)
   mjai.ts   半荘を mjai のイベント列にする(他の AI に渡す時)
   tenhou.ts 天鳳の牌譜(mjlog)→ 共通形式
@@ -213,7 +228,7 @@ src/core/   画面にもサーバーにも依存しない部分
   queue.ts  反省キューの段分けと並び
   board.ts  mjai のイベント列から盤面を作る
   play/     対戦の進行(round.ts = 1 局、match.ts = 半荘と AI に渡す牌譜、bot.ts = 手の選び方、mj.ts = 点数計算ライブラリとの橋渡し、tenhouEnd.ts = 局末を天鳳のルールで付け直す)
-server/     保存(JSON ファイル)・取り込み・API・解析のジョブ(epsilon.ts / miai.ts / jobs.ts)・極雀の検討結果の取得(gokujan.ts)・PAIFUL の牌譜の取得とログイン(paiful.ts)・対戦(play.ts)
+server/     保存(JSON ファイル)・取り込み・API・解析のジョブ(epsilon.ts / miai.ts / pxr.ts + pxr_review.py / jobs.ts)・極雀の検討結果の取得(gokujan.ts)・PAIFUL の牌譜の取得とログイン(paiful.ts)・対戦(play.ts)
 src/web/    画面(React)。牌画像は ramu の classic 配色
 test/       NAGA の実レポート 1 件で、スプシ「NAGA対戦管理」の値と一致することを確認
             天鳳の牌譜はリポジトリに置かない(再配布できないため)。test/fixtures/local/ に置いた時だけ、牌譜を読むテストが走る(test/localFixture.ts)
@@ -232,6 +247,7 @@ AI を足す時は、その AI の出力を `JointDecision`(局面ごとの全�
 |---|---|---|
 | Epsilon の AI レビュアー(jar。Mac 向けの修正を当ててビルドしたもの) | GPL-3.0(中の第三者のものは同梱の `LICENSES/`) | [KoutaChan/Epsilon](https://github.com/KoutaChan/Epsilon)。アプリの中の `resources/epsilon/` にソースの場所と修正を入れてある |
 | Epsilon-Prism の重み(初回に取得) | MIT | 同上の Releases |
+| pxr-mahjong の橋渡し(`server/pxr_review.py`。pxr-mahjong 本体と重みは入っていない) | このリポジトリと同じ。pxr-mahjong のコードは MIT、重みは CC BY-NC 4.0 | [ShintaroMinami/pxr-mahjong](https://github.com/ShintaroMinami/pxr-mahjong) |
 | [@kobalab/majiang-core](https://github.com/kobalab/majiang-core) | MIT | 対戦の合法手・役・点数 |
 | Electron / React | MIT | アプリの枠・画面 |
 | 牌画像(`src/web/tiles/`。PAIFUL の classic 配色) | 作者(skdrums)の許可のもとで、このリポジトリと一緒に配布 | [PAIFUL](https://paiful.com) |
@@ -256,6 +272,7 @@ This program will not transfer any information to other networked systems unless
 - 牌譜・解析結果の取り込み(貼った URL の先: 天鳳 / NAGA / 極雀 / PAIFUL)
 - PAIFUL にログインした時: メールアドレスとパスワードを Firebase(Google)のログインに送る。パスワードは保存しない
 - 「miaiで解析」を押した時: 手順(プレイヤー名は含めない)を miai(riichi.miai.moe)に送る。送った内容は miai 側に残る([miai のプライバシーポリシー](https://miai.moe/privacy))
+- 「pxrで解析」を最初に押した時: pxr の重みを GitHub から取得する(局面は送らない)
 - 「Epsilon を準備する」を押した時と最初の解析の時: Java の実行環境(adoptium.net)、重み(GitHub)、PyTorch(pytorch.org)を取得する
 
 ## これから

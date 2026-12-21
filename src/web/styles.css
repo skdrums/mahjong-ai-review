@@ -82,6 +82,9 @@ textarea, input:not([type='checkbox']) {
 .tone-m1 { background: #c79a45; }
 .tone-m2 { background: #dfc07f; }
 .tone-m3 { background: #efdfbb; }
+.tone-p1 { background: #4f9a78; }
+.tone-p2 { background: #8cc3a8; }
+.tone-p3 { background: #c5e2d3; }
 .tone-x1, .tone-x2, .tone-x3 { background: #9a9a92; }
 
 .board {

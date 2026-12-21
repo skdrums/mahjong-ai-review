@@ -69,7 +69,7 @@ async function api(req: IncomingMessage, res: ServerResponse, path: string) {
   if (path === '/api/paiful/logout' && method === 'POST') return send(res, 200, paifulLogout());
   if ((m = path.match(/^\/api\/games\/([^/]+)\/analyze$/)) && method === 'POST') {
     const body = await readBody(req);
-    if (!ENGINES.includes(body.engine)) return send(res, 400, { error: 'engine は epsilon か miai です' });
+    if (!ENGINES.includes(body.engine)) return send(res, 400, { error: 'engine は epsilon / miai / pxr のどれかです' });
     try {
       // 打ちかけの対戦は、対戦側のやり方(半荘を終わらせた牌譜を作る)で解析する
       const play = getPlay(decodeURIComponent(m[1]));

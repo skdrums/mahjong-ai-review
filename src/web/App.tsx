@@ -666,12 +666,12 @@ export function App() {
             </div>
             <div className="engines">
               {/* miai は局面を外のサーバーに送るので、PAIFUL の牌譜には出さない */}
-              {((game.sources.paiful ? ['epsilon'] : ['epsilon', 'miai']) as Engine[]).map((engine) => {
+              {((game.sources.paiful ? ['epsilon', 'pxr'] : ['epsilon', 'miai', 'pxr']) as Engine[]).map((engine) => {
                 const job = jobs.find((j) => j.id === `${game.id}:${engine}`);
                 const has = game.models.some((m) => m.engine === engine);
                 const info = engines?.[engine];
                 const running = job && (job.status === 'running' || job.status === 'queued');
-                const label = engine === 'epsilon' ? 'Epsilon' : 'miai';
+                const label = engine === 'epsilon' ? 'Epsilon' : engine === 'pxr' ? 'pxr' : 'miai';
                 return (
                   <div key={engine} className="engine">
                     <button type="button" disabled={!!running || info?.available === false} onClick={() => analyze(engine)}>

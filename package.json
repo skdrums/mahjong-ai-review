@@ -58,6 +58,10 @@
       {
         "from": "vendor/epsilon",
         "to": "epsilon"
+      },
+      {
+        "from": "server/pxr_review.py",
+        "to": "pxr/pxr_review.py"
       }
     ],
     "artifactName": "Mahjong-AI-Review-${version}-${os}-${arch}.${ext}",

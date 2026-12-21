@@ -25,6 +25,8 @@ async function main() {
   // server/ は読み込まれた時に環境変数を見るので、先に決めてから読み込む
   process.env.DATA_DIR ??= join(user, 'data');
   process.env.EPSILON_DIR ??= join(user, 'engines', 'epsilon');
+  process.env.PXR_DIR ??= join(user, 'engines', 'pxr');
+  process.env.PXR_SCRIPT ??= app.isPackaged ? join(process.resourcesPath, 'pxr', 'pxr_review.py') : join(app.getAppPath(), 'server', 'pxr_review.py');
   process.env.EPSILON_JAR ??= app.isPackaged ? join(process.resourcesPath, 'epsilon', 'epsilon-reviewer.jar') : join(app.getAppPath(), 'vendor', 'epsilon', 'epsilon-reviewer.jar');
   process.env.DIST_DIR ??= join(app.getAppPath(), 'dist');
   process.env.DEFAULT_SELF_NAME ??= '';
