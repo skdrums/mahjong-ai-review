@@ -14,6 +14,10 @@ on:
       - scripts/smoke.mts
       - scripts/smoke-app.mjs
       - server/epsilonSetup.ts
+      - server/setupUtil.ts
+      - server/pxr.ts
+      - server/pxrSetup.ts
+      - server/pxr_review.py
 permissions:
   contents: write
 concurrency:
@@ -40,7 +44,7 @@ jobs:
       - run: npm test
       - name: 同梱する Epsilon のレビュアーを取得
         run: node scripts/fetch-epsilon-jar.mjs
-      - name: まっさらな環境で Epsilon の準備と解析が通るか
+      - name: まっさらな環境で Epsilon と pxr の準備と解析が通るか
         run: npm run smoke
       - name: アプリを作る
         run: npm run app:dist

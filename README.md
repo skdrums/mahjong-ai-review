@@ -58,7 +58,8 @@ SmartScreen の画面を出さずに済ませたい時は、実行する前に�
 ### 入れた後
 
 - **Epsilon の準備**: 対局を開いて右上の「Epsilon を準備する」を押すと、Java の実行環境と重み(合わせて約 60MB)を取得する(初回だけ)。最初の解析の時に、Epsilon が PyTorch(約 100MB)を取得するので少し待つ
-- **データの場所**: Mac は `~/Library/Application Support/Mahjong AI Review/`、Windows は `%APPDATA%\Mahjong AI Review\`(`data/` が半荘と反省の記録、`engines/` が Epsilon)
+- **pxr の準備**(使う時だけ): 同じ場所の「pxr を準備する」を押すと、Python・pxr-mahjong・PyTorch・重み(合わせて約 250MB、入れた後は約 1GB)を取得する(初回だけ。数分)
+- **データの場所**: Mac は `~/Library/Application Support/Mahjong AI Review/`、Windows は `%APPDATA%\Mahjong AI Review\`(`data/` が半荘と反省の記録、`engines/` が Epsilon と pxr)
 - **消し方**: Mac は「アプリケーション」のアプリをゴミ箱へ。Windows は「設定 → アプリ → インストールされているアプリ」からアンインストール。どちらもデータの場所は残るので、記録も消す時はそのフォルダーを消す
 
 ### ソースから動かす
@@ -72,7 +73,7 @@ npm install
 npm run build && npm start     # http://127.0.0.1:5178 をブラウザで開く
 ```
 
-AI の準備は下の「AI ごとの準備と注意」(Epsilon は `bash scripts/setup-epsilon.sh`、pxr は `bash scripts/setup-pxr.sh`。どちらも Mac / Linux 向けのスクリプトで、Windows では配布版のアプリの「Epsilon を準備する」を使う)。
+AI の準備は下の「AI ごとの準備と注意」(Epsilon は `bash scripts/setup-epsilon.sh`。Mac / Linux 向けのスクリプトで、Windows では配布版のアプリの「Epsilon を準備する」を使う。pxr は、画面の「pxr を準備する」が Mac でも Windows でも使える)。
 
 ## 使い方
 
@@ -155,12 +156,14 @@ bash scripts/setup-epsilon.sh   # 初回だけ。engines/epsilon/ に JDK 21・�
 
 [pxr-mahjong](https://github.com/ShintaroMinami/pxr-mahjong)(PxR attention の方策モデル。天鳳ルール・4 人・半荘・赤あり)を手元で動かす。局面は外に送らない。
 
-- **準備**(1 回だけ): `bash scripts/setup-pxr.sh`。`engines/pxr/venv` に Python の仮想環境を作って pxr-mahjong を入れる(PyTorch を含む)。Python 3.12 以上が要る。ビルド済みの配布があるのは Linux と Apple Silicon の Mac で、それ以外(Windows など)はソースからのビルドになり Rust が要る。重み(約 30MB)は最初の解析の時に pxr が `~/.cache/pxr-mahjong/models` へ取得する
+- **準備**(1 回だけ。どちらか)
+  - **画面から**: 対局を開いて右上の「pxr を準備する」を押す(Apple Silicon の Mac と 64 ビットの Windows。配布版のアプリでも、ソースから動かしている時でも同じ)。Python 本体([python-build-standalone](https://github.com/astral-sh/python-build-standalone) の単体配布)・pxr-mahjong・PyTorch・重みを `engines/pxr/`(アプリではデータの場所の `engines/pxr/`)に取得する。取得は約 250MB、入れた後は約 1GB、数分かかる。OS に Python が入っていなくてよく、入っている Python には触らない。消す時はそのフォルダーを消す
+  - **スクリプトで**(Mac / Linux): `bash scripts/setup-pxr.sh`。手元の Python(3.12 以上)で `engines/pxr/venv` に仮想環境を作って入れる。重み(約 30MB)は最初の解析の時に pxr が `~/.cache/pxr-mahjong/models` へ取得する
+- **Windows**: pxr-mahjong と yamawake は作者の配布が Linux と Apple Silicon の Mac だけなので、このリポジトリの Actions(`.github/workflows/pxr-wheels.yml`)で作者のタグを修正なしでビルドして、Releases の `pxr-wheels-1.0.1` に置いてある。「pxr を準備する」はそれを取得する。Windows の PyTorch は CPU で計算する版(NVIDIA の GPU は使わない)
 - **重みは CC BY-NC 4.0(非営利のみ)**。コードは MIT。このリポジトリにも配布版のアプリにも重みは入れていない
 - **しくみ**(`server/pxr_review.py`): 牌譜を局ごとに再生して全員ぶんの判断の局面を作り([yamawake](https://github.com/ShintaroMinami/yamawake-mahjong-arena) の牌譜再生)、局面ごとに「選べる手ぜんぶの確率」を聞く。pxr が返すのは方策の確率(その手を選ぶ割合)で、Epsilon・miai と同じ扱いで判断に分ける。局面ごとに独立に聞くので、1 局ずつ・打ちかけの対戦でも解析できる
 - **天鳳ルールと違う進み方をした局**: 再生は天鳳ルールなので、途中流局なしの個室で四風連打の後も続いた局などは、再生できた所までの結果になる(解析のボタンの下に知らせる)。PAIFUL の牌譜も同じ(赤なしなど、ルールの違う局は途中までか、聞けない)。東風戦も聞けるが、モデルは半荘戦で学習している
 - 使う重み・計算する場所は環境変数で替えられる: `PXR_WEIGHTS`(登録名か `.pt` のパス)、`PXR_DEVICE`(`cuda` / `mps` / `cpu`。既定は GPU があれば GPU)、`PXR_PYTHON`(pxr-mahjong を入れた別の Python)
-- 配布版のアプリには準備のボタンがまだ無い。`PXR_PYTHON` を渡して起動した時だけ使える
 - CLI: `npm run analyze -- pxr <牌譜ID>`
 
 ### miai
@@ -312,7 +315,11 @@ AI を足す時は、その AI の出力を `JointDecision`(局面ごとの全�
 |---|---|---|
 | Epsilon の AI レビュアー(jar。Mac 向けの修正を当ててビルドしたもの) | GPL-3.0(中の第三者のものは同梱の `LICENSES/`) | [KoutaChan/Epsilon](https://github.com/KoutaChan/Epsilon)。アプリの中の `resources/epsilon/` にソースの場所と修正を入れてある |
 | Epsilon-Prism の重み(初回に取得) | MIT | 同上の Releases |
-| pxr-mahjong の橋渡し(`server/pxr_review.py`。pxr-mahjong 本体と重みは入っていない) | このリポジトリと同じ。pxr-mahjong のコードは MIT、重みは CC BY-NC 4.0 | [ShintaroMinami/pxr-mahjong](https://github.com/ShintaroMinami/pxr-mahjong) |
+| pxr-mahjong の橋渡し(`server/pxr_review.py`。pxr-mahjong 本体と重みは入っていない) | このリポジトリと同じ | — |
+| pxr-mahjong と [yamawake](https://github.com/ShintaroMinami/yamawake-mahjong-arena)(「pxr を準備する」で取得。Windows 向けはこのリポジトリの Releases の `pxr-wheels-1.0.1`) | MIT | [ShintaroMinami/pxr-mahjong](https://github.com/ShintaroMinami/pxr-mahjong) |
+| pxr の重み(「pxr を準備する」で取得) | CC BY-NC 4.0(非営利のみ) | 同上の Releases |
+| Python の実行環境(「pxr を準備する」で取得) | PSF License ほか | [astral-sh/python-build-standalone](https://github.com/astral-sh/python-build-standalone) |
+| PyTorch・riichienv・numpy など(「pxr を準備する」で pip が取得) | それぞれのライセンス(PyTorch は BSD-3-Clause、riichienv は Apache-2.0) | [PyPI](https://pypi.org) |
 | [@kobalab/majiang-core](https://github.com/kobalab/majiang-core) | MIT | 対戦の合法手・役・点数 |
 | Electron / React | MIT | アプリの枠・画面 |
 | 牌画像(`src/web/tiles/`。PAIFUL の classic 配色) | 作者(skdrums)の許可のもとで、このリポジトリと一緒に配布 | [PAIFUL](https://paiful.com) |
@@ -337,7 +344,7 @@ This program will not transfer any information to other networked systems unless
 - 牌譜・解析結果の取り込み(貼った URL の先: 天鳳 / NAGA / 極雀 / PAIFUL)
 - PAIFUL にログインした時: メールアドレスとパスワードを Firebase(Google)のログインに送る。パスワードは保存しない
 - 「miaiで解析」を押した時: 手順(プレイヤー名は含めない)を miai(riichi.miai.moe)に送る。送った内容は miai 側に残る([miai のプライバシーポリシー](https://miai.moe/privacy))
-- 「pxrで解析」を最初に押した時: pxr の重みを GitHub から取得する(局面は送らない)
+- 「pxr を準備する」を押した時: Python の実行環境・pxr-mahjong・重み(GitHub)、PyTorch などの依存(pypi.org)を取得する。解析の時は通信しない(局面は送らない)。スクリプト(`scripts/setup-pxr.sh`)で準備した時は、最初の解析の時に重みを GitHub から取得する
 - 「Epsilon を準備する」を押した時と最初の解析の時: Java の実行環境(adoptium.net)、重み(GitHub)、PyTorch(pytorch.org)を取得する
 
 ## これから

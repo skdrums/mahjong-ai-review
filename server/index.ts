@@ -4,6 +4,7 @@ import { existsSync, readFileSync, statSync } from 'node:fs';
 import { extname, join, normalize, resolve } from 'node:path';
 import { MIAI_MODES } from '../src/core/miai';
 import { startEpsilonSetup } from './epsilonSetup';
+import { startPxrSetup } from './pxrSetup';
 import { ENGINES, engineInfo, listJobs, startJob, type Engine } from './jobs';
 import { actPlay, createPlay, currentPlay, getPlay, nextKyoku, playView, reviewPlay, setAuto, waitPlay } from './play';
 import { paifulLogin, paifulLogout, paifulStatus } from './paiful';
@@ -83,6 +84,10 @@ async function api(req: IncomingMessage, res: ServerResponse, path: string) {
   if (path === '/api/engines' && method === 'GET') return send(res, 200, engineInfo());
   if (path === '/api/engines/epsilon/setup' && method === 'POST') {
     startEpsilonSetup().catch(() => {}); // 進み具合と失敗は /api/engines で見る
+    return send(res, 200, engineInfo());
+  }
+  if (path === '/api/engines/pxr/setup' && method === 'POST') {
+    startPxrSetup().catch(() => {}); // 進み具合と失敗は /api/engines で見る
     return send(res, 200, engineInfo());
   }
   if (path === '/api/reviews' && method === 'GET') return send(res, 200, getReviews());

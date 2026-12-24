@@ -5,6 +5,7 @@ import { analyzeWithEpsilon, epsilonStatus } from './epsilon';
 import { epsilonSetupState } from './epsilonSetup';
 import { analyzeWithMiai } from './miai';
 import { analyzeWithPxr, pxrStatus } from './pxr';
+import { pxrSetupState } from './pxrSetup';
 import { getGame, getSettings, saveGame, selfSeatOfGame } from './store';
 import type { Game } from '../src/core/types';
 
@@ -33,7 +34,7 @@ export function listJobs(): Job[] {
 }
 
 export function engineInfo() {
-  return { epsilon: { ...epsilonStatus(), setup: epsilonSetupState() }, miai: { available: true }, pxr: pxrStatus() };
+  return { epsilon: { ...epsilonStatus(), setup: epsilonSetupState() }, miai: { available: true }, pxr: { ...pxrStatus(), setup: pxrSetupState() } };
 }
 
 export function startJob(gameId: string, engine: Engine): Job {

@@ -153,7 +153,7 @@ export function App() {
   const reloadGames = useCallback(async () => setGames(await api.games()), []);
 
   // Epsilon の準備(初回の取得)が走っている間は、進み具合を読み直す
-  const setupRunning = !!engines?.epsilon.setup?.running;
+  const setupRunning = !!engines?.epsilon.setup?.running || !!engines?.pxr.setup?.running;
   useEffect(() => {
     if (!setupRunning) return;
     const timer = setInterval(() => api.engines().then(setEngines).catch(() => {}), 1000);
@@ -681,8 +681,10 @@ export function App() {
                       info.setup?.running ? <small>準備中… {info.setup.step} {info.setup.percent}%</small>
                         : info.setup?.possible ? (
                           <>
-                            <button type="button" onClick={() => api.setupEpsilon().then(setEngines).catch(() => {})}>Epsilon を準備する</button>
-                            <small className={info.setup.error ? 'err' : undefined}>{info.setup.error || '初回だけ。Java と重み(約 60MB)を取得します'}</small>
+                            <button type="button" onClick={() => api.setupEngine(engine === 'pxr' ? 'pxr' : 'epsilon').then(setEngines).catch(() => {})}>{label} を準備する</button>
+                            <small className={info.setup.error ? 'err' : undefined}>
+                              {info.setup.error || (engine === 'pxr' ? '初回だけ。Python・pxr-mahjong・PyTorch・重みを取得します(約 250MB、入れた後は約 1GB。数分かかります)' : '初回だけ。Java と重み(約 60MB)を取得します')}
+                            </small>
                           </>
                         ) : <small>準備がまだ({info.reason})</small>
                     ) : null}
