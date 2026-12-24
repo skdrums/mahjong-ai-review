@@ -124,7 +124,9 @@ npm run smoke        # まっさらな置き場所で、Epsilon の準備と 1 �
 
 - `electron/main.ts` が `server/` をそのまま読み込んで動かし、窓でその画面を開く。置き場所は環境変数(`DATA_DIR` / `EPSILON_DIR` / `EPSILON_JAR` / `DIST_DIR`)で渡す
 - 同梱する jar は `scripts/fetch-epsilon-jar.mjs` が Releases の `epsilon-reviewer-107d297` から取る(gh が要る)。Epsilon を上げる時は、`scripts/setup-epsilon.sh` でビルドした jar で同じ形の zip を作って新しいタグに置き、スクリプトのタグとチェックサムを直す
-- `v*` のタグを push すると、GitHub Actions(`.github/workflows/desktop-app.yml`)が Mac と Windows でビルドと動作確認をして、その名前の Release(下書き)に付ける
+- **リリースのしかた**: `npm version <版> --no-git-tag-version` で `package.json` の版を上げる PR を作り、main にマージする。GitHub Actions(`.github/workflows/desktop-app.yml`)が Mac と Windows でビルドと動作確認をして、両方通ったら `v<版>` のタグを打ち、インストーラを付けた Release を公開する(変更点は、前の版からマージした PR の一覧が入る)。版を上げていないマージではリリースしない
+  - Mac のランナーが混雑で割り当てられずに落ちることがある。その時は Actions の画面で「Re-run failed jobs」を押す(Release は両方通るまで公開されない)
+  - `v*` のタグを手で push しても、同じ流れで公開される(タグと `package.json` の版が同じ時だけ)
 
 ## AI ごとの準備と注意
 
