@@ -1,9 +1,15 @@
-# 配布版のアプリ(Mac の .dmg / Windows の .exe)を作る。
-# - v* のタグを push すると、その名前の Release(下書き)に付ける
-# - アプリまわりを変える PR では、ビルドと動作確認だけ行う(できたものは Actions の成果物に置く)
+# 配布版のアプリ(Mac の .dmg / Windows の .exe)を作って、Release として公開する。
+# - main に入った時: package.json の version のタグ(v<version>)がまだ無ければ、ビルドと動作確認をして、
+#   タグを打ち、Release を公開する(= 版を上げる PR をマージすると、そのままリリースになる)。
+#   タグがもうあれば何もしない(版を上げていないマージではリリースしない)
+# - v* のタグを手で push した時: 同じ流れで、そのタグの Release を公開する(タグと package.json の version が同じ時だけ)
+# - アプリまわりを変える PR: ビルドと動作確認だけ行う(できたものは Actions の成果物に置く)
+# Release に付けるのは、Mac と Windows の両方のビルドと動作確認が通った後。片方でも落ちたら何も公開しない
+# (Mac のランナーが混雑で割り当てられずに落ちた時は、Actions の画面で「Re-run failed jobs」)。
 name: desktop-app
 on:
   push:
+    branches: [main]
     tags: ['v*']
   pull_request:
     paths:
@@ -22,9 +28,47 @@ permissions:
   contents: write
 concurrency:
   group: desktop-app-${{ github.ref }}
-  cancel-in-progress: true
+  # リリースの途中で止めない(止めるのは PR の古い実行だけ)
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
+  # リリースするかどうかと、タグの名前を決める
+  plan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      build: ${{ steps.plan.outputs.build }}
+      release: ${{ steps.plan.outputs.release }}
+      tag: ${{ steps.plan.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version="$(node -p "require('./package.json').version")"
+          tag="v$version"
+          build=true
+          release=false
+          if [ "$GITHUB_EVENT_NAME" = push ]; then
+            if [ "$GITHUB_REF_TYPE" = tag ]; then
+              if [ "$GITHUB_REF_NAME" != "$tag" ]; then
+                echo "::error::タグ $GITHUB_REF_NAME と package.json の version($version)が違います。インストーラの名前は package.json の version で決まるので、そろえてください"
+                exit 1
+              fi
+              release=true
+            elif git ls-remote --exit-code --tags origin "refs/tags/$tag" >/dev/null; then
+              echo "$tag のタグはもうあるので、リリースしません(版を上げた時だけリリースします)"
+              build=false
+            else
+              release=true
+            fi
+          fi
+          echo "build=$build release=$release tag=$tag"
+          { echo "build=$build"; echo "release=$release"; echo "tag=$tag"; } >> "$GITHUB_OUTPUT"
+
   build:
+    needs: plan
+    if: needs.plan.outputs.build == 'true'
     strategy:
       fail-fast: false
       matrix:
@@ -58,9 +102,38 @@ jobs:
             release/*.exe
           if-no-files-found: error
           retention-days: 7
-      - name: Release に付ける
-        if: startsWith(github.ref, 'refs/tags/v')
-        shell: bash
+
+  # 両方の OS が通ってから、タグを打って Release を公開する
+  release:
+    needs: [plan, build]
+    if: needs.plan.outputs.release == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: ${{ needs.plan.outputs.tag }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: release
+          pattern: app-*
+          merge-multiple: true
+      - name: Release を公開する
         run: |
-          gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 || gh release create "$GITHUB_REF_NAME" --draft --title "$GITHUB_REF_NAME" --notes "" || true
-          gh release upload "$GITHUB_REF_NAME" release/*.dmg release/*.exe --clobber 2>/dev/null || gh release upload "$GITHUB_REF_NAME" $(ls release/*.dmg release/*.exe 2>/dev/null) --clobber
+          ls -l release
+          test "$(ls release/*.dmg | wc -l)" = 1 && test "$(ls release/*.exe | wc -l)" = 1
+          install="## インストール
+
+          - Mac(Apple Silicon): \`$(basename release/*.dmg)\`
+          - Windows(64 ビット): \`$(basename release/*.exe)\`
+
+          署名・公証を受けていないので、最初の 1 回は OS に止められる。解除の手順は [README の「インストール」](https://github.com/$GITHUB_REPOSITORY#インストール)。"
+          if gh release view "$TAG" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            # 手で作ってある Release(下書きなど)には、説明を変えずにインストーラだけ付けて公開する
+            gh release upload "$TAG" -R "$GITHUB_REPOSITORY" release/*.dmg release/*.exe --clobber
+            gh release edit "$TAG" -R "$GITHUB_REPOSITORY" --draft=false --latest
+          else
+            # タグが無ければ、このコミットに打たれる。変更点は、前の版からのマージされた PR の一覧
+            gh release create "$TAG" -R "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "$TAG" --latest --generate-notes --notes "$install" release/*.dmg release/*.exe
+          fi
+          gh release view "$TAG" -R "$GITHUB_REPOSITORY" --json url,isDraft,assets --jq '.url, .isDraft, (.assets[].name)'
